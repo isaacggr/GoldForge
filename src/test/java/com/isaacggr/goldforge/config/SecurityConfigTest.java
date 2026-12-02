@@ -276,12 +276,13 @@ class SecurityConfigTest extends AbstractWebIntegrationTest {
     }
 
     @Test
-    @DisplayName("POST /auth/google deve autenticar com sucesso e emitir cookie HTTP-Only")
+    @DisplayName("POST /auth/google deve autenticar com idToken e emitir cookie HTTP-Only")
     void shouldLoginWithGoogleAndEmitHttpOnlyCookie() throws Exception {
         var googleData = new com.isaacggr.goldforge.service.GoogleTokenVerifierService.GoogleUserData(
                 "google.user@example.com", "Google User", true
         );
-        when(googleTokenVerifierService.verify("valid.google.jwt")).thenReturn(googleData);
+        when(googleTokenVerifierService.verifyCredentials(any(com.isaacggr.goldforge.dto.auth.GoogleLoginRequestDTO.class)))
+                .thenReturn(googleData);
         when(userRepository.findByEmail("google.user@example.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
             User u = invocation.getArgument(0);
@@ -298,5 +299,40 @@ class SecurityConfigTest extends AbstractWebIntegrationTest {
                 .andExpect(jsonPath("$.type").value("Cookie"))
                 .andExpect(jsonPath("$.expiresIn").exists())
                 .andExpect(jsonPath("$.token").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /auth/google deve autenticar com accessToken e emitir cookie HTTP-Only")
+    void shouldLoginWithGoogleAccessTokenAndEmitHttpOnlyCookie() throws Exception {
+        var googleData = new com.isaacggr.goldforge.service.GoogleTokenVerifierService.GoogleUserData(
+                "google.oauth@example.com", "Google OAuth User", true
+        );
+        when(googleTokenVerifierService.verifyCredentials(any(com.isaacggr.goldforge.dto.auth.GoogleLoginRequestDTO.class)))
+                .thenReturn(googleData);
+        when(userRepository.findByEmail("google.oauth@example.com")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User u = invocation.getArgument(0);
+            ReflectionTestUtils.setField(u, "id", UUID.randomUUID());
+            return u;
+        });
+
+        mockMvc.perform(post("/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accessToken\":\"ya29.valid.access.token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(cookie().exists("goldforge_access_token"))
+                .andExpect(cookie().httpOnly("goldforge_access_token", true))
+                .andExpect(jsonPath("$.type").value("Cookie"))
+                .andExpect(jsonPath("$.expiresIn").exists());
+    }
+
+    @Test
+    @DisplayName("POST /auth/google deve retornar 400 quando nem idToken nem accessToken forem informados")
+    void shouldRejectGoogleLoginWithoutToken() throws Exception {
+        mockMvc.perform(post("/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Erro de validação nos campos informados"));
     }
 }

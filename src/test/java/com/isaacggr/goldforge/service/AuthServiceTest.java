@@ -299,7 +299,7 @@ class AuthServiceTest {
         GoogleTokenVerifierService.GoogleUserData googleData =
                 new GoogleTokenVerifierService.GoogleUserData("isaac@example.com", "Isaac Google", true);
 
-        when(googleTokenVerifierService.verify("valid.google.id.token")).thenReturn(googleData);
+        when(googleTokenVerifierService.verifyCredentials(dto)).thenReturn(googleData);
         when(userRepository.findByEmail("isaac@example.com")).thenReturn(Optional.of(sampleUser));
         when(tokenService.generateToken(sampleUser)).thenReturn("jwt.google.existing");
 
@@ -319,7 +319,7 @@ class AuthServiceTest {
         GoogleTokenVerifierService.GoogleUserData googleData =
                 new GoogleTokenVerifierService.GoogleUserData("novo.google@example.com", "Novo Aventureiro", true);
 
-        when(googleTokenVerifierService.verify("valid.google.id.token.new")).thenReturn(googleData);
+        when(googleTokenVerifierService.verifyCredentials(dto)).thenReturn(googleData);
         when(userRepository.findByEmail("novo.google@example.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$randomHash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
@@ -346,7 +346,7 @@ class AuthServiceTest {
                 new GoogleTokenVerifierService.GoogleUserData("isaac@example.com", "Isaac Gregorio", true);
 
         sampleUser.markAsDeleted();
-        when(googleTokenVerifierService.verify(dto.idToken())).thenReturn(googleData);
+        when(googleTokenVerifierService.verifyCredentials(dto)).thenReturn(googleData);
         when(userRepository.findByEmail("isaac@example.com")).thenReturn(Optional.of(sampleUser));
         when(tokenService.generateToken(sampleUser)).thenReturn("jwt.google.reactivated");
 
@@ -356,6 +356,24 @@ class AuthServiceTest {
         assertFalse(sampleUser.isDeleted());
         assertTrue(Boolean.TRUE.equals(session.response().reactivated()));
         verify(userRepository).save(sampleUser);
+    }
+
+    @Test
+    @DisplayName("Deve autenticar com sucesso usando accessToken do fluxo OAuth do Google")
+    void loginWithGoogle_AccessToken_Success() {
+        GoogleLoginRequestDTO dto = new GoogleLoginRequestDTO(null, "ya29.valid.access.token");
+        GoogleTokenVerifierService.GoogleUserData googleData =
+                new GoogleTokenVerifierService.GoogleUserData("isaac@example.com", "Isaac Google", true);
+
+        when(googleTokenVerifierService.verifyCredentials(dto)).thenReturn(googleData);
+        when(userRepository.findByEmail("isaac@example.com")).thenReturn(Optional.of(sampleUser));
+        when(tokenService.generateToken(sampleUser)).thenReturn("jwt.google.access");
+
+        AuthenticatedSession session = authService.loginWithGoogle(dto);
+
+        assertNotNull(session);
+        assertEquals("jwt.google.access", session.token());
+        assertEquals("Cookie", session.response().type());
     }
 }
 

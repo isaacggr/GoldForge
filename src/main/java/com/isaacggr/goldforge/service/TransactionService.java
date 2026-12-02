@@ -1,7 +1,5 @@
 package com.isaacggr.goldforge.service;
-
 import com.isaacggr.goldforge.domain.entity.Goal;
-import com.isaacggr.goldforge.domain.entity.GoalContribution;
 import com.isaacggr.goldforge.domain.entity.InstallmentGroup;
 import com.isaacggr.goldforge.domain.entity.Transaction;
 import com.isaacggr.goldforge.domain.entity.User;

@@ -1,0 +1,80 @@
+# ==============================================================================
+# GoldForge API - Stack de Produção para Homelab (Celeron / 4GB RAM)
+# ==============================================================================
+# Uso no servidor Homelab:
+#   docker compose -f docker-compose.prod.yml up -d
+# ==============================================================================
+
+services:
+  goldforge-mysql:
+    image: mysql:8.0
+    container_name: goldforge-mysql
+    restart: unless-stopped
+    mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - goldforge_mysql_data:/var/lib/mysql
+    # Ajuste fino para hardware de 4GB RAM sem perder integridade UTF-8
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --innodb-buffer-pool-size=256M
+      --max-connections=50
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  goldforge-api:
+    image: ghcr.io/isaacggr/goldforge-api:latest
+    container_name: goldforge-api
+    restart: unless-stopped
+    mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      DB_HOST: goldforge-mysql
+      DB_PORT: 3306
+    ports:
+      - "8080:8080"
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    depends_on:
+      goldforge-mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: goldforge-watchtower
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      # Atualiza APENAS containers marcados com a label enable=true (nunca reinicia o MySQL)
+      WATCHTOWER_LABEL_ENABLE: "true"
+      # Remove imagens antigas após atualizar para economizar disco no Homelab
+      WATCHTOWER_CLEANUP: "true"
+      # Verifica novas imagens no GHCR a cada 2 minutos (120s)
+      WATCHTOWER_POLL_INTERVAL: "120"
+      TZ: America/Sao_Paulo
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Necessário apenas se o pacote no GHCR for privado (login feito via `docker login ghcr.io`)
+      - ${HOME}/.docker/config.json:/config.json:ro
+
+volumes:
+  goldforge_mysql_data:
+    name: goldforge_mysql_data

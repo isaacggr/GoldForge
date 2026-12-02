@@ -1,23 +1,37 @@
 # ==============================================================================
-# GoldForge API - Runtime Seguro e Otimizado com JRE 21 (Alpine)
+# GoldForge API - Dockerfile Multi-Stage (Build no CI/Docker + Runtime Alpine)
 # ==============================================================================
+
+# Estágio 1: Compilação do artefato (.jar) via Maven Wrapper + JDK 21
+FROM eclipse-temurin:21-jdk-alpine AS builder
+
+WORKDIR /build
+
+# Copia primeiro os arquivos de definição de dependências para aproveitar o cache de camadas
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
+
+# Copia o código-fonte e empacota o executável Spring Boot
+COPY src/ src/
+RUN ./mvnw clean package -DskipTests -B
+
+# Estágio 2: Runtime leve e seguro com JRE 21 Alpine e usuário sem privilégios
 FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
-# Criação de usuário e grupo sem privilégios de root para segurança (Princípio do Menor Privilégio)
+# Criação de usuário e grupo não-root (Princípio do Menor Privilégio)
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Copia o artefato compilado (.jar) atribuindo a posse ao usuário não-root
-COPY --chown=appuser:appgroup target/*.jar app.jar
+# Copia apenas o .jar compilado do estágio builder
+COPY --from=builder --chown=appuser:appgroup /build/target/*.jar app.jar
 
-# Define o usuário não-root como padrão da execução
 USER appuser
 
-# Documenta a porta exposta pela aplicação
 EXPOSE 8080
 
-# Flags de JVM otimizadas para containers (reconhece limites de memória do cgroup com até 75% da RAM)
+# JVM configurada para respeitar o mem_limit do container (MaxRAMPercentage=75%)
 ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Duser.timezone=America/Sao_Paulo -Djava.security.egd=file:/dev/./urandom"
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

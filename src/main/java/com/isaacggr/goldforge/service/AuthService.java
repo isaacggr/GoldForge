@@ -16,14 +16,19 @@ import com.isaacggr.goldforge.exception.UnauthorizedException;
 import com.isaacggr.goldforge.repository.UserNotificationPreferenceRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
@@ -37,6 +42,7 @@ public class AuthService {
     private final VerificationTokenService verificationTokenService;
     private final EmailService emailService;
     private final GoogleTokenVerifierService googleTokenVerifierService;
+    private final TransactionTemplate transactionTemplate;
     private final long expirationMillis;
 
     public AuthService(
@@ -49,6 +55,31 @@ public class AuthService {
             GoogleTokenVerifierService googleTokenVerifierService,
             @Value("${jwt.expiration:86400000}") long expirationMillis
     ) {
+        this(
+                userRepository,
+                preferenceRepository,
+                passwordEncoder,
+                tokenService,
+                verificationTokenService,
+                emailService,
+                googleTokenVerifierService,
+                null,
+                expirationMillis
+        );
+    }
+
+    @Autowired
+    public AuthService(
+            UserRepository userRepository,
+            UserNotificationPreferenceRepository preferenceRepository,
+            PasswordEncoder passwordEncoder,
+            TokenService tokenService,
+            VerificationTokenService verificationTokenService,
+            EmailService emailService,
+            GoogleTokenVerifierService googleTokenVerifierService,
+            Optional<PlatformTransactionManager> transactionManager,
+            @Value("${jwt.expiration:86400000}") long expirationMillis
+    ) {
         this.userRepository = userRepository;
         this.preferenceRepository = preferenceRepository;
         this.passwordEncoder = passwordEncoder;
@@ -56,6 +87,9 @@ public class AuthService {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.googleTokenVerifierService = googleTokenVerifierService;
+        this.transactionTemplate = transactionManager != null && transactionManager.isPresent()
+                ? new TransactionTemplate(transactionManager.get())
+                : null;
         this.expirationMillis = expirationMillis;
     }
 
@@ -102,9 +136,14 @@ public class AuthService {
     // ==========================================
     // LOGIN SOCIAL COM GOOGLE (OIDC / OAuth 2.0)
     // ==========================================
-    @Transactional
+    // Validação externa no Google ocorre fora de transação aberta para não reter conexões do HikariCP.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthenticatedSession loginWithGoogle(GoogleLoginRequestDTO dto) {
-        GoogleTokenVerifierService.GoogleUserData userData = googleTokenVerifierService.verify(dto.idToken());
+        GoogleTokenVerifierService.GoogleUserData userData = googleTokenVerifierService.verifyCredentials(dto);
+        return executeInWriteTransaction(() -> authenticateGoogleUser(userData));
+    }
+
+    private AuthenticatedSession authenticateGoogleUser(GoogleTokenVerifierService.GoogleUserData userData) {
         String email = userData.email();
 
         Optional<User> optionalUser = userRepository.findByEmail(email);
@@ -154,6 +193,13 @@ public class AuthService {
                 ? LoginResponseDTO.reactivated(expirationMillis)
                 : LoginResponseDTO.of(expirationMillis);
         return new AuthenticatedSession(token, response);
+    }
+
+    private AuthenticatedSession executeInWriteTransaction(Supplier<AuthenticatedSession> action) {
+        if (transactionTemplate == null) {
+            return action.get();
+        }
+        return transactionTemplate.execute(status -> action.get());
     }
 
     // ==========================================

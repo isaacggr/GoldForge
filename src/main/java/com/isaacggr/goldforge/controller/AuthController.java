@@ -61,7 +61,7 @@ public class AuthController {
     @PostMapping("/google")
     @Operation(
             summary = "Realizar login ou cadastro com Google",
-            description = "Autentica ou cadastra o usuário através do ID Token emitido pelo Google Identity Services, emitindo a sessão JWT em cookie HTTP-Only Same-Site."
+            description = "Autentica ou cadastra o usuário através do ID Token ou Access Token emitido pelo Google Identity Services, emitindo a sessão JWT em cookie HTTP-Only Same-Site."
     )
     @ApiResponse(responseCode = "200", description = "Login com Google realizado com sucesso")
     @ApiResponse(responseCode = "401", description = "Token do Google inválido ou expirado",
