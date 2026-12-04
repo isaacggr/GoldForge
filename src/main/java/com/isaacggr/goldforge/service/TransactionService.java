@@ -210,13 +210,21 @@ public class TransactionService {
             throw new ConflictException("Data da transação é obrigatória");
         }
 
+        TransactionType effectiveType = type != null ? type : transaction.getType();
         if (transaction.getGoal() != null) {
+            if (effectiveType != transaction.getType()) {
+                throw new ConflictException("Não é possível alterar o tipo de uma transação vinculada a uma meta");
+            }
+
             BigDecimal diff = amount.subtract(transaction.getAmount());
             goalContributionRepository.findByTransactionId(transactionId).ifPresent(gc -> {
                 Goal goal = gc.getGoal();
                 if (diff.compareTo(BigDecimal.ZERO) != 0) {
                     if (gc.getType() == GoalContributionType.WITHDRAWAL) {
                         if (diff.compareTo(BigDecimal.ZERO) > 0) {
+                            if (goal.getCurrentAmount().compareTo(diff) < 0) {
+                                throw new ConflictException("Saldo insuficiente na meta para aumentar o valor do saque");
+                            }
                             goal.applyWithdrawal(diff);
                         } else {
                             goal.applyContribution(diff.abs());
@@ -235,7 +243,7 @@ public class TransactionService {
             });
         }
 
-        transaction.update(amount, type, category, date, description);
+        transaction.update(amount, effectiveType, category, date, description);
         if (transaction.getType() == TransactionType.EXPENSE) {
             budgetAlertEvaluator.evaluateFor(transaction.getUser(), transaction.getCategory(), transaction.getDate());
         }

@@ -92,9 +92,8 @@ public class GoalService {
             goalContributionRepository.save(contribution);
 
             savedGoal = goalRepository.save(savedGoal);
-        }
-
-        if (savedGoal.isCompleted()) {
+            notifyAndRewardGoalProgress(savedGoal);
+        } else if (savedGoal.isCompleted()) {
             notificationService.notifyGoalCompleted(savedGoal.getUser(), savedGoal);
         }
 
@@ -216,11 +215,7 @@ public class GoalService {
         tx.setGoalContributionId(savedContribution.getId());
         Goal savedGoal = goalRepository.save(goal);
 
-        gamificationService.onGoalContribution(savedGoal.getUser(), savedGoal.getCurrentAmount(), savedGoal.isCompleted());
-
-        if (savedGoal.isCompleted()) {
-            notificationService.notifyGoalCompleted(savedGoal.getUser(), savedGoal);
-        }
+        notifyAndRewardGoalProgress(savedGoal);
 
         return GoalContributionResponseDTO.fromEntityWithGoal(savedContribution, savedGoal);
     }
@@ -262,9 +257,16 @@ public class GoalService {
                 GoalContributionType.WITHDRAWAL,
                 tx
         );
+        boolean wasCompletedBeforeWithdrawal = goal.isCompleted();
         goal.applyWithdrawal(withdrawal.getAmount());
+        boolean isZeroRemaining = goal.getCurrentAmount().compareTo(BigDecimal.ZERO) == 0;
 
-        if (Boolean.TRUE.equals(dto.realizeGoal()) || (goal.getCurrentAmount().compareTo(BigDecimal.ZERO) == 0 && goal.isCompleted())) {
+        if (Boolean.TRUE.equals(dto.realizeGoal())) {
+            if (!wasCompletedBeforeWithdrawal && !isZeroRemaining) {
+                throw new ConflictException("Apenas metas concluídas ou com resgate total podem ser marcadas como realizadas");
+            }
+            goal.markAsRealized();
+        } else if (isZeroRemaining && wasCompletedBeforeWithdrawal) {
             goal.markAsRealized();
         }
 
@@ -302,6 +304,19 @@ public class GoalService {
 
         if (tx != null) {
             transactionRepository.delete(tx);
+        }
+    }
+
+    private void notifyAndRewardGoalProgress(Goal savedGoal) {
+        BigDecimal totalFromRepo = goalRepository.sumCurrentAmountByUserId(savedGoal.getUser().getId());
+        BigDecimal totalSavedInGoals = (totalFromRepo != null && totalFromRepo.compareTo(savedGoal.getCurrentAmount()) >= 0)
+                ? totalFromRepo
+                : savedGoal.getCurrentAmount();
+
+        gamificationService.onGoalContribution(savedGoal.getUser(), totalSavedInGoals, savedGoal.isCompleted());
+
+        if (savedGoal.isCompleted()) {
+            notificationService.notifyGoalCompleted(savedGoal.getUser(), savedGoal);
         }
     }
 

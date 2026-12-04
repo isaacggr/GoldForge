@@ -143,6 +143,7 @@ class GoalServiceTest {
         assertEquals(new BigDecimal("1000.00"), contribCaptor.getValue().getAmount());
         assertNull(contribCaptor.getValue().getTransaction());
         verify(transactionService, never()).create(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(gamificationService).onGoalContribution(eq(sampleUser), eq(new BigDecimal("1000.00")), eq(false));
     }
 
     @Test
@@ -445,6 +446,24 @@ class GoalServiceTest {
 
         assertEquals(GoalStatus.REALIZED, response.goal().status());
         assertEquals(new BigDecimal("0.00"), response.goal().currentAmount());
+    }
+
+    @Test
+    @DisplayName("Deve rejeitar realizeGoal=true em saque parcial de meta ainda incompleta")
+    void withdraw_ThrowsConflict_WhenRealizingIncompleteGoalWithRemainingBalance() {
+        sampleGoal.applyContribution(new BigDecimal("1000.00"));
+        when(goalRepository.findByIdAndUserId(goalId, userId)).thenReturn(Optional.of(sampleGoal));
+
+        GoalWithdrawRequestDTO dto = new GoalWithdrawRequestDTO(
+                new BigDecimal("400.00"),
+                null,
+                "Saque parcial",
+                true
+        );
+
+        assertThrows(ConflictException.class, () -> goalService.withdraw(goalId, userId, dto));
+        assertNotEquals(GoalStatus.REALIZED, sampleGoal.getStatus());
+        verify(goalContributionRepository, never()).save(any());
     }
 
     @Test

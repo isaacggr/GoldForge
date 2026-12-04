@@ -375,5 +375,32 @@ class AuthServiceTest {
         assertEquals("jwt.google.access", session.token());
         assertEquals("Cookie", session.response().type());
     }
+
+    @Test
+    @DisplayName("Deve rotacionar senha e invalidar tokens pendentes ao ativar conta local não verificada via Google (anti pre-hijacking)")
+    void loginWithGoogle_UnverifiedLocalAccount_RotatesPasswordAndInvalidatesTokens() {
+        User unverifiedUser = new User("Vítima", "vitima@example.com", "attackerKnownPasswordHash");
+        UUID unverifiedId = UUID.randomUUID();
+        ReflectionTestUtils.setField(unverifiedUser, "id", unverifiedId);
+        assertFalse(unverifiedUser.isEmailVerified());
+
+        GoogleLoginRequestDTO dto = new GoogleLoginRequestDTO("valid.google.id.token");
+        GoogleTokenVerifierService.GoogleUserData googleData =
+                new GoogleTokenVerifierService.GoogleUserData("vitima@example.com", "Vítima Google", true);
+
+        when(googleTokenVerifierService.verifyCredentials(dto)).thenReturn(googleData);
+        when(userRepository.findByEmail("vitima@example.com")).thenReturn(Optional.of(unverifiedUser));
+        when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$rotatedSecretHash");
+        when(tokenService.generateToken(unverifiedUser)).thenReturn("jwt.google.secure");
+
+        AuthenticatedSession session = authService.loginWithGoogle(dto);
+
+        assertNotNull(session);
+        assertTrue(unverifiedUser.isEmailVerified());
+        assertEquals("$argon2id$rotatedSecretHash", unverifiedUser.getPasswordHash());
+        assertNotEquals("attackerKnownPasswordHash", unverifiedUser.getPasswordHash());
+        verify(verificationTokenService).invalidateAllPendingTokens(unverifiedId);
+        verify(userRepository).save(unverifiedUser);
+    }
 }
 

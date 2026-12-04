@@ -21,10 +21,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -385,5 +389,54 @@ class InstallmentServiceTest {
         installmentService.delete(groupId, userId);
 
         verify(installmentGroupRepository).delete(group);
+    }
+
+    @Test
+    @DisplayName("Deve truncar Bill.title em no máximo 80 caracteres preservando o sufixo (i/N)")
+    void create_TruncatesLongDescriptionToFitBillTitleColumn() {
+        when(installmentGroupRepository.save(any(InstallmentGroup.class))).thenAnswer(inv -> {
+            InstallmentGroup g = inv.getArgument(0);
+            ReflectionTestUtils.setField(g, "id", groupId);
+            return g;
+        });
+        when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(billRepository.save(any(Bill.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String longDescription = "Compra de Equipamento Eletrônico Profissional Ultra Completo Para Escritório Home Office 2026";
+        InstallmentPurchaseCreateDTO dto = new InstallmentPurchaseCreateDTO(
+                new BigDecimal("1200.00"),
+                null,
+                12,
+                2,
+                "ELETRONICOS",
+                startDate,
+                longDescription
+        );
+
+        installmentService.create(sampleUser, dto);
+
+        ArgumentCaptor<Bill> billCaptor = ArgumentCaptor.forClass(Bill.class);
+        verify(billRepository, times(12)).save(billCaptor.capture());
+
+        List<Bill> savedBills = billCaptor.getAllValues();
+        for (int idx = 0; idx < savedBills.size(); idx++) {
+            String title = savedBills.get(idx).getTitle();
+            assertTrue(title.length() <= 80, "Título excedeu 80 chars: " + title.length());
+            assertTrue(title.endsWith(String.format(" (%d/12)", idx + 1)), "Sufixo ausente em: " + title);
+        }
+    }
+
+    @Test
+    @DisplayName("Deve configurar @EntityGraph(attributePaths = bills) no InstallmentGroupRepository para evitar LazyInitializationException")
+    void repositoryMethods_ShouldDeclareEntityGraphForBills() throws NoSuchMethodException {
+        Method findById = InstallmentGroupRepository.class.getMethod("findByIdAndUserId", UUID.class, UUID.class);
+        Method findByUserPaged = InstallmentGroupRepository.class.getMethod("findByUserId", UUID.class, Pageable.class);
+        Method findByUserList = InstallmentGroupRepository.class.getMethod("findByUserId", UUID.class);
+
+        for (Method m : List.of(findById, findByUserPaged, findByUserList)) {
+            EntityGraph graph = m.getAnnotation(EntityGraph.class);
+            assertNotNull(graph, "Faltando @EntityGraph em " + m.getName());
+            assertTrue(Arrays.asList(graph.attributePaths()).contains("bills"));
+        }
     }
 }

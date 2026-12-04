@@ -6,6 +6,7 @@ import com.isaacggr.goldforge.domain.entity.UserQuest;
 import com.isaacggr.goldforge.domain.enums.QuestCategory;
 import com.isaacggr.goldforge.domain.enums.QuestStatus;
 import com.isaacggr.goldforge.dto.gamification.ClaimQuestResponseDTO;
+import com.isaacggr.goldforge.dto.gamification.GameProfileResponseDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.exception.NotFoundException;
 import com.isaacggr.goldforge.repository.TransactionRepository;
@@ -19,9 +20,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -186,17 +190,49 @@ class GamificationServiceTest {
         UserQuest milestoneCompleted = new UserQuest(
                 sampleUser, "FIRST_GOAL_COMPLETED", QuestCategory.MILESTONE, "Meta Concluída", "Desc", 200, 1, "LIFETIME", null);
 
-        when(questRepository.findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("GOAL_SAVINGS"), any()))
-                .thenReturn(Optional.of(goalQuest));
-        when(questRepository.findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("FIRST_500_SAVED"), eq("LIFETIME")))
-                .thenReturn(Optional.of(milestone500));
-        when(questRepository.findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("FIRST_GOAL_COMPLETED"), eq("LIFETIME")))
-                .thenReturn(Optional.of(milestoneCompleted));
+        lenient().when(questRepository.findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), anyString(), anyString()))
+                .thenReturn(Optional.empty());
+        doReturn(Optional.of(goalQuest)).when(questRepository)
+                .findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("GOAL_SAVINGS"), anyString());
+        doReturn(Optional.of(milestone500)).when(questRepository)
+                .findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("FIRST_500_SAVED"), eq("LIFETIME"));
+        doReturn(Optional.of(milestoneCompleted)).when(questRepository)
+                .findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), eq("FIRST_GOAL_COMPLETED"), eq("LIFETIME"));
 
         gamificationService.onGoalContribution(sampleUser, BigDecimal.valueOf(600), true);
 
         assertEquals(QuestStatus.COMPLETED, goalQuest.getStatus());
         assertEquals(QuestStatus.COMPLETED, milestone500.getStatus());
         assertEquals(QuestStatus.COMPLETED, milestoneCompleted.getStatus());
+    }
+
+    @Test
+    @DisplayName("getProfile não deve ser readOnly=true e deve criar perfil inicial para usuário novo")
+    void getProfile_ShouldNotBeReadOnly_AndCreatesInitialProfile() throws NoSuchMethodException {
+        Method getProfileMethod = GamificationService.class.getMethod("getProfile", User.class);
+        Transactional tx = getProfileMethod.getAnnotation(Transactional.class);
+        assertNotNull(tx);
+        assertFalse(tx.readOnly(), "getProfile realiza INSERT na criação inicial e não pode ser readOnly=true");
+
+        when(gameProfileRepository.findByUserId(sampleUser.getId())).thenReturn(Optional.empty());
+        when(gameProfileRepository.save(any(UserGameProfile.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        GameProfileResponseDTO dto = gamificationService.getProfile(sampleUser);
+
+        assertNotNull(dto);
+        assertEquals(1, dto.level());
+        verify(gameProfileRepository).save(any(UserGameProfile.class));
+    }
+
+    @Test
+    @DisplayName("onGoalContribution e onBillPaid devem inicializar quests ativas antes de atualizar progresso")
+    void triggers_EnsureActiveQuestsBeforeAdvancing() {
+        when(questRepository.findByUserIdAndQuestCodeAndPeriodKey(eq(sampleUser.getId()), anyString(), anyString()))
+                .thenReturn(Optional.empty());
+
+        gamificationService.onGoalContribution(sampleUser, BigDecimal.valueOf(100), false);
+        gamificationService.onBillPaid(sampleUser, true);
+
+        verify(questRepository, times(2)).saveAll(argThat((List<UserQuest> list) -> list.size() == 6));
     }
 }

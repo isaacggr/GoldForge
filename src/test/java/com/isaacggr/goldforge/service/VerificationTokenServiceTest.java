@@ -13,8 +13,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -200,6 +204,47 @@ class VerificationTokenServiceTest {
         assertDoesNotThrow(() -> verificationTokenService.purgeExpiredTokens());
 
         verify(verificationTokenRepository, times(1)).deleteByExpiresAtBefore(any(LocalDateTime.class));
+    }
+
+    @Test
+    @DisplayName("Deve garantir noRollbackFor = BusinessException e REQUIRES_NEW para persistir tentativas OTP")
+    void validationMethods_ConfigureNoRollbackForBusinessException() throws NoSuchMethodException {
+        Transactional classTx = VerificationTokenService.class.getAnnotation(Transactional.class);
+        assertNotNull(classTx);
+        assertTrue(Arrays.asList(classTx.noRollbackFor()).contains(BusinessException.class));
+
+        Method validateWithEmail = VerificationTokenService.class.getMethod(
+                "validateTokenWithEmail", String.class, String.class, TokenType.class);
+        Transactional withEmailTx = validateWithEmail.getAnnotation(Transactional.class);
+        assertNotNull(withEmailTx);
+        assertEquals(Propagation.REQUIRES_NEW, withEmailTx.propagation());
+        assertTrue(Arrays.asList(withEmailTx.noRollbackFor()).contains(BusinessException.class));
+
+        Method validateLegacy = VerificationTokenService.class.getMethod(
+                "validateToken", String.class, TokenType.class);
+        Transactional legacyTx = validateLegacy.getAnnotation(Transactional.class);
+        assertNotNull(legacyTx);
+        assertEquals(Propagation.REQUIRES_NEW, legacyTx.propagation());
+        assertTrue(Arrays.asList(legacyTx.noRollbackFor()).contains(BusinessException.class));
+    }
+
+    @Test
+    @DisplayName("Deve invalidar todos os tokens pendentes (ativação e reset) de um usuário")
+    void invalidateAllPendingTokens_InvalidatesBothTypes() {
+        VerificationToken emailToken = new VerificationToken(sampleUser, "111111", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
+        VerificationToken resetToken = new VerificationToken(sampleUser, "222222", TokenType.PASSWORD_RESET, LocalDateTime.now().plusMinutes(20));
+
+        when(verificationTokenRepository.findByUserIdAndTypeAndUsedFalse(userId, TokenType.EMAIL_VERIFICATION))
+                .thenReturn(List.of(emailToken));
+        when(verificationTokenRepository.findByUserIdAndTypeAndUsedFalse(userId, TokenType.PASSWORD_RESET))
+                .thenReturn(List.of(resetToken));
+
+        verificationTokenService.invalidateAllPendingTokens(userId);
+
+        assertTrue(emailToken.isUsed());
+        assertTrue(resetToken.isUsed());
+        verify(verificationTokenRepository).saveAll(List.of(emailToken));
+        verify(verificationTokenRepository).saveAll(List.of(resetToken));
     }
 }
 
