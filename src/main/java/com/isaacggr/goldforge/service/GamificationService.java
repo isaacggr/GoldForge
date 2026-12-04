@@ -47,7 +47,7 @@ public class GamificationService {
                 .orElseGet(() -> gameProfileRepository.save(new UserGameProfile(user)));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public GameProfileResponseDTO getProfile(User user) {
         UserGameProfile profile = getOrCreateProfile(user);
         LocalDate today = LocalDate.now(ZONE_SP);
@@ -235,7 +235,9 @@ public class GamificationService {
      * Gatilho disparado quando o usuário realiza um aporte em uma Meta.
      */
     @Transactional
-    public void onGoalContribution(User user, BigDecimal totalAmountInGoal, boolean isGoalFullyCompleted) {
+    public void onGoalContribution(User user, BigDecimal totalSavedInGoals, boolean isGoalFullyCompleted) {
+        ensureActiveQuests(user);
+
         LocalDate today = LocalDate.now(ZONE_SP);
         int weekNumber = today.get(WeekFields.ISO.weekOfWeekBasedYear());
         int year = today.get(WeekFields.ISO.weekBasedYear());
@@ -248,8 +250,8 @@ public class GamificationService {
                     questRepository.save(quest);
                 });
 
-        // Avalia marco de R$ 500 poupados
-        if (totalAmountInGoal != null && totalAmountInGoal.compareTo(BigDecimal.valueOf(500)) >= 0) {
+        // Avalia marco de R$ 500 poupados considerando o total acumulado nas metas do usuário
+        if (totalSavedInGoals != null && totalSavedInGoals.compareTo(BigDecimal.valueOf(500)) >= 0) {
             questRepository.findByUserIdAndQuestCodeAndPeriodKey(user.getId(), "FIRST_500_SAVED", "LIFETIME")
                     .ifPresent(quest -> {
                         quest.incrementProgress(1);
@@ -273,6 +275,8 @@ public class GamificationService {
     @Transactional
     public void onBillPaid(User user, boolean onTime) {
         if (!onTime) return;
+        ensureActiveQuests(user);
+
         LocalDate today = LocalDate.now(ZONE_SP);
         int weekNumber = today.get(WeekFields.ISO.weekOfWeekBasedYear());
         int year = today.get(WeekFields.ISO.weekBasedYear());

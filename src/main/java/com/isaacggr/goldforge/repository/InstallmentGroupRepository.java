@@ -3,6 +3,7 @@ package com.isaacggr.goldforge.repository;
 import com.isaacggr.goldforge.domain.entity.InstallmentGroup;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,8 +14,10 @@ import java.util.UUID;
 
 public interface InstallmentGroupRepository extends JpaRepository<InstallmentGroup, UUID> {
 
+    @EntityGraph(attributePaths = {"bills"})
     Optional<InstallmentGroup> findByIdAndUserId(UUID id, UUID userId);
 
+    @EntityGraph(attributePaths = {"bills"})
     @Query("""
         SELECT ig FROM InstallmentGroup ig
         WHERE ig.user.id = :userId
@@ -22,6 +25,7 @@ public interface InstallmentGroupRepository extends JpaRepository<InstallmentGro
     """)
     Page<InstallmentGroup> findByUserId(@Param("userId") UUID userId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"bills"})
     @Query("""
         SELECT ig FROM InstallmentGroup ig
         WHERE ig.user.id = :userId

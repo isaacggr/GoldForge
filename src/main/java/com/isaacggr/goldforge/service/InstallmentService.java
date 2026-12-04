@@ -118,7 +118,7 @@ public class InstallmentService {
 
             // Recua mês a mês com base na data da parcela atual
             LocalDate pastDate = dto.startDate().minusMonths(currentInstallment - i);
-            String title = String.format("%s (%d/%d)", dto.description().trim(), i, totalInstallments);
+            String title = buildInstallmentTitle(dto.description(), i, totalInstallments);
             String desc = (userNotes != null)
                     ? userNotes
                     : String.format("Parcela %d de %d da compra parcelada (paga em meses anteriores)", i, totalInstallments);
@@ -164,7 +164,7 @@ public class InstallmentService {
 
             // A data avança mês a mês a partir da data de vencimento da parcela atual
             LocalDate installmentDate = dto.startDate().plusMonths(i - currentInstallment);
-            String installmentTitle = String.format("%s (%d/%d)", dto.description().trim(), i, totalInstallments);
+            String installmentTitle = buildInstallmentTitle(dto.description(), i, totalInstallments);
             String installmentDesc = (userNotes != null)
                     ? userNotes
                     : String.format("Parcela %d de %d da compra parcelada", i, totalInstallments);
@@ -189,6 +189,18 @@ public class InstallmentService {
         savedGroup.getBills().addAll(generatedBills);
         savedGroup.getTransactions().addAll(pastTransactions);
         return savedGroup;
+    }
+
+    private static final int MAX_BILL_TITLE_LENGTH = 80;
+
+    private static String buildInstallmentTitle(String rawDescription, int installmentNumber, int totalInstallments) {
+        String suffix = String.format(" (%d/%d)", installmentNumber, totalInstallments);
+        int maxBaseLength = Math.max(0, MAX_BILL_TITLE_LENGTH - suffix.length());
+        String trimmed = rawDescription.trim();
+        String base = trimmed.length() > maxBaseLength
+                ? trimmed.substring(0, maxBaseLength).trim()
+                : trimmed;
+        return base + suffix;
     }
 
     @Transactional(readOnly = true)

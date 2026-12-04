@@ -1,7 +1,10 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.entity.Goal;
+import com.isaacggr.goldforge.domain.entity.GoalContribution;
 import com.isaacggr.goldforge.domain.entity.Transaction;
 import com.isaacggr.goldforge.domain.entity.User;
+import com.isaacggr.goldforge.domain.enums.GoalContributionType;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
 import com.isaacggr.goldforge.exception.ConflictException;
 import com.isaacggr.goldforge.exception.NotFoundException;
@@ -306,5 +309,44 @@ class TransactionServiceTest {
         assertThrows(ConflictException.class, () -> transactionService.update(
                 transactionId, userId, new BigDecimal("50.00"), TransactionType.EXPENSE, "OUTROS", null, "Atualização"
         ));
+    }
+
+    @Test
+    @DisplayName("Deve bloquear alteração do tipo de transação vinculada a uma meta")
+    void update_ThrowsConflict_WhenChangingTypeOfGoalLinkedTransaction() {
+        Goal goal = new Goal(sampleUser, "Reserva", null, new BigDecimal("2000.00"), null, true);
+        Transaction savingsTx = new Transaction(
+                sampleUser, new BigDecimal("300.00"), TransactionType.SAVINGS, "METAS", LocalDate.now(), "Aporte",
+                null, null, null, goal, UUID.randomUUID()
+        );
+        when(transactionRepository.findByIdAndUserId(transactionId, userId)).thenReturn(Optional.of(savingsTx));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> transactionService.update(
+                transactionId, userId, new BigDecimal("300.00"), TransactionType.INCOME, "METAS", LocalDate.now(), "Aporte"
+        ));
+        assertTrue(ex.getMessage().contains("Não é possível alterar o tipo"));
+        verify(goalRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Deve lançar ConflictException quando edição aumentando valor de saque exceder saldo da meta")
+    void update_ThrowsConflict_WhenIncreasingWithdrawalExceedsGoalBalance() {
+        Goal goal = new Goal(sampleUser, "Reserva", null, new BigDecimal("2000.00"), null, true);
+        goal.applyContribution(new BigDecimal("500.00"));
+        goal.applyWithdrawal(new BigDecimal("400.00")); // restam 100.00 na meta
+
+        Transaction withdrawalTx = new Transaction(
+                sampleUser, new BigDecimal("400.00"), TransactionType.INCOME, "RESGATE DE META", LocalDate.now(), "Resgate",
+                null, null, null, goal, UUID.randomUUID()
+        );
+        GoalContribution gc = new GoalContribution(goal, new BigDecimal("400.00"), LocalDate.now(), "Saque", GoalContributionType.WITHDRAWAL, withdrawalTx);
+
+        when(transactionRepository.findByIdAndUserId(transactionId, userId)).thenReturn(Optional.of(withdrawalTx));
+        when(goalContributionRepository.findByTransactionId(transactionId)).thenReturn(Optional.of(gc));
+
+        assertThrows(ConflictException.class, () -> transactionService.update(
+                transactionId, userId, new BigDecimal("600.00"), TransactionType.INCOME, "RESGATE DE META", LocalDate.now(), "Resgate"
+        ));
+        verify(goalRepository, never()).save(any());
     }
 }

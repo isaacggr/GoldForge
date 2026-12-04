@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -17,7 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-@Transactional
+@Transactional(noRollbackFor = BusinessException.class)
 public class VerificationTokenService {
 
     private static final Logger log = LoggerFactory.getLogger(VerificationTokenService.class);
@@ -63,6 +64,7 @@ public class VerificationTokenService {
     // ==========================================
     // VALIDAÇÃO COM PROTEÇÃO ANTI-FORÇA BRUTA (Scoped by Email)
     // ==========================================
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BusinessException.class)
     public VerificationToken validateTokenWithEmail(String email, String code, TokenType type) {
         VerificationToken verificationToken = verificationTokenRepository
                 .findByUserEmailAndTypeAndUsedFalse(email, type)
@@ -93,6 +95,7 @@ public class VerificationTokenService {
     // ==========================================
     // VALIDAÇÃO E CONSUMO DO TOKEN (Uso Único - Legado)
     // ==========================================
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BusinessException.class)
     public VerificationToken validateToken(String token, TokenType type) {
         VerificationToken verificationToken = verificationTokenRepository
                 .findByTokenAndTypeAndUsedFalse(token, type)
@@ -118,6 +121,11 @@ public class VerificationTokenService {
         if (deleted > 0) {
             log.info("🧹 Expurgo de tokens agendado: {} registros expirados removidos.", deleted);
         }
+    }
+
+    public void invalidateAllPendingTokens(UUID userId) {
+        invalidateExistingTokens(userId, TokenType.EMAIL_VERIFICATION);
+        invalidateExistingTokens(userId, TokenType.PASSWORD_RESET);
     }
 
     private void invalidateExistingTokens(UUID userId, TokenType type) {

@@ -11,6 +11,7 @@ import com.isaacggr.goldforge.dto.auth.LoginRequestDTO;
 import com.isaacggr.goldforge.dto.auth.LoginResponseDTO;
 import com.isaacggr.goldforge.dto.auth.ResetPasswordRequestDTO;
 import com.isaacggr.goldforge.dto.auth.VerifyEmailRequestDTO;
+import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.exception.ForbiddenException;
 import com.isaacggr.goldforge.exception.UnauthorizedException;
 import com.isaacggr.goldforge.repository.UserNotificationPreferenceRepository;
@@ -161,8 +162,12 @@ public class AuthService {
                 reactivated = true;
             }
 
-            // Conta existente com e-mail pendente é ativada imediatamente pela autoridade do Google
+            // Conta existente com e-mail pendente é ativada imediatamente pela autoridade do Google;
+            // rotaciona o hash anterior e invalida tokens pendentes para evitar pre-hijacking.
             if (!user.isEmailVerified()) {
+                String randomSecret = UUID.randomUUID().toString() + UUID.randomUUID();
+                user.updatePassword(passwordEncoder.encode(randomSecret));
+                verificationTokenService.invalidateAllPendingTokens(user.getId());
                 user.verifyEmail();
             }
 
@@ -205,7 +210,7 @@ public class AuthService {
     // ==========================================
     // CONFIRMAÇÃO E ATIVAÇÃO DE CONTA
     // ==========================================
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public void verifyEmail(VerifyEmailRequestDTO dto) {
         VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
                 dto.email(),
@@ -248,7 +253,7 @@ public class AuthService {
     // ==========================================
     // RECUPERAÇÃO DE SENHA - REDEFINIÇÃO
     // ==========================================
-    @Transactional
+    @Transactional(noRollbackFor = BusinessException.class)
     public void resetPassword(ResetPasswordRequestDTO dto) {
         VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
                 dto.email(),
