@@ -212,7 +212,10 @@ public class InstallmentService {
 
     @Transactional(readOnly = true)
     public Page<InstallmentGroup> listByUser(UUID userId, Pageable pageable) {
-        return installmentGroupRepository.findByUserId(userId, pageable);
+        Page<InstallmentGroup> page = installmentGroupRepository.findByUserId(userId, pageable);
+        // Hidrata a coleção bills em lote (@BatchSize) dentro da transação read-only para evitar LazyInitializationException
+        page.getContent().forEach(group -> group.getBills().size());
+        return page;
     }
 
     /**

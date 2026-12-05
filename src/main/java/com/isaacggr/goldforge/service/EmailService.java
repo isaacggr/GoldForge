@@ -24,6 +24,7 @@ import java.util.Locale;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+    private static final int MAX_RETRY_ATTEMPTS = 3;
 
     private final JavaMailSender mailSender;
 
@@ -35,6 +36,9 @@ public class EmailService {
 
     @Value("${app.mail.sender-name:${spring.mail.sender-name:GoldForge}}")
     private String senderName;
+
+    @Value("${app.mail.retry-delay-ms:1500}")
+    private long retryDelayMs = 1500L;
 
     public EmailService(JavaMailSender mailSender) {
         this.mailSender = mailSender;
@@ -90,6 +94,10 @@ public class EmailService {
 
     @Async
     public void sendMonthlyReportEmail(String toEmail, String name, DashboardSummaryDTO summary, String periodName) {
+        sendMonthlyReportEmailSync(toEmail, name, summary, periodName);
+    }
+
+    public boolean sendMonthlyReportEmailSync(String toEmail, String name, DashboardSummaryDTO summary, String periodName) {
         log.info("📊 [RELATORIO MENSAL] Enviando relatório ({}) para {}", periodName, maskEmail(toEmail));
 
         String incomeFormatted = formatCurrency(summary.totalIncome());
@@ -186,11 +194,15 @@ public class EmailService {
                 categoryRows.toString()
         );
 
-        sendHtmlEmail(toEmail, "Relatório Financeiro Mensal (" + periodName + ") - GoldForge", htmlContent);
+        return sendHtmlEmail(toEmail, "Relatório Financeiro Mensal (" + periodName + ") - GoldForge", htmlContent);
     }
 
     @Async
     public void sendBillAlertEmail(String toEmail, String name, List<Bill> upcomingBills, int daysAhead) {
+        sendBillAlertEmailSync(toEmail, name, upcomingBills, daysAhead);
+    }
+
+    public boolean sendBillAlertEmailSync(String toEmail, String name, List<Bill> upcomingBills, int daysAhead) {
         log.info("🔔 [ALERTA CONTAS] Enviando alerta de {} conta(s) para {}", upcomingBills.size(), maskEmail(toEmail));
 
         BigDecimal totalUpcoming = upcomingBills.stream()
@@ -268,7 +280,7 @@ public class EmailService {
                 billRows.toString()
         );
 
-        sendHtmlEmail(toEmail, "Alerta de Contas a Vencer - GoldForge", htmlContent);
+        return sendHtmlEmail(toEmail, "Alerta de Contas a Vencer - GoldForge", htmlContent);
     }
 
     private String formatDueStatus(long dueInDays) {
@@ -288,23 +300,45 @@ public class EmailService {
         return nf.format(amount);
     }
 
-    private void sendHtmlEmail(String to, String subject, String htmlContent) {
+    private boolean sendHtmlEmail(String to, String subject, String htmlContent) {
+        String sender = (fromEmail != null && !fromEmail.isBlank()) ? fromEmail : "noreply@goldforge.com.br";
+        String name = (senderName != null && !senderName.isBlank()) ? senderName : "GoldForge";
+
+        for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+            try {
+                MimeMessage message = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+                helper.setFrom(sender, name);
+                helper.setTo(to);
+                helper.setSubject(subject);
+                helper.setText(htmlContent, true);
+
+                mailSender.send(message);
+                log.info("E-mail enviado com sucesso para {}", maskEmail(to));
+                return true;
+            } catch (MessagingException | java.io.UnsupportedEncodingException | RuntimeException ex) {
+                if (attempt < MAX_RETRY_ATTEMPTS) {
+                    log.warn("Tentativa {}/{} de envio de e-mail para {} falhou ({}). Reagendando retry curto...",
+                            attempt, MAX_RETRY_ATTEMPTS, maskEmail(to), ex.getClass().getSimpleName());
+                    sleepBeforeRetry(attempt);
+                } else {
+                    log.error("Falha definitiva ao enviar e-mail para {} após {} tentativas ({}): {}",
+                            maskEmail(to), MAX_RETRY_ATTEMPTS, ex.getClass().getSimpleName(), ex.getMessage());
+                }
+            }
+        }
+        return false;
+    }
+
+    private void sleepBeforeRetry(int attempt) {
+        long delay = retryDelayMs * attempt;
+        if (delay <= 0) {
+            return;
+        }
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String sender = (fromEmail != null && !fromEmail.isBlank()) ? fromEmail : "noreply@goldforge.com.br";
-            String name = (senderName != null && !senderName.isBlank()) ? senderName : "GoldForge";
-
-            helper.setFrom(sender, name);
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-            log.info("E-mail enviado com sucesso para {}", maskEmail(to));
-        } catch (MessagingException | java.io.UnsupportedEncodingException | RuntimeException ex) {
-            log.error("Falha ao enviar e-mail para {} ({}): {}", maskEmail(to), ex.getClass().getSimpleName(), ex.getMessage());
+            Thread.sleep(delay);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

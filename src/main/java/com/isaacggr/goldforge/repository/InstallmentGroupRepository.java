@@ -17,7 +17,7 @@ public interface InstallmentGroupRepository extends JpaRepository<InstallmentGro
     @EntityGraph(attributePaths = {"bills"})
     Optional<InstallmentGroup> findByIdAndUserId(UUID id, UUID userId);
 
-    @EntityGraph(attributePaths = {"bills"})
+    // Paginação real no SQL (LIMIT/OFFSET) sem HHH90003004; bills são hidratadas em lote via @BatchSize na transação
     @Query("""
         SELECT ig FROM InstallmentGroup ig
         WHERE ig.user.id = :userId

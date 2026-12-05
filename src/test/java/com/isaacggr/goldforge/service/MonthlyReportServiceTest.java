@@ -1,11 +1,13 @@
 package com.isaacggr.goldforge.service;
 
 import com.isaacggr.goldforge.domain.entity.Bill;
+import com.isaacggr.goldforge.domain.entity.CronEmailDispatch;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.dto.dashboard.CategoryExpenseDTO;
 import com.isaacggr.goldforge.dto.dashboard.DashboardSummaryDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
+import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +48,9 @@ class MonthlyReportServiceTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private CronEmailDispatchRepository cronEmailDispatchRepository;
+
     @InjectMocks
     private MonthlyReportService monthlyReportService;
 
@@ -74,6 +79,8 @@ class MonthlyReportServiceTest {
 
         lenient().when(preferenceService.getEntityOrDefault(any()))
                 .thenAnswer(inv -> UserNotificationPreference.defaultFor(inv.getArgument(0)));
+        lenient().when(cronEmailDispatchRepository.existsById(anyString())).thenReturn(false);
+        lenient().when(emailService.sendMonthlyReportEmailSync(any(), any(), any(), any())).thenReturn(true);
     }
 
     @Test
@@ -84,8 +91,9 @@ class MonthlyReportServiceTest {
 
         monthlyReportService.processMonthlyReports();
 
-        verify(emailService, times(1)).sendMonthlyReportEmail(eq("isaac@example.com"), eq("Isaac Gregorio"), eq(sampleSummary), any());
-        verify(emailService, times(1)).sendMonthlyReportEmail(eq("maria@example.com"), eq("Maria Silva"), eq(sampleSummary), any());
+        verify(emailService, times(1)).sendMonthlyReportEmailSync(eq("isaac@example.com"), eq("Isaac Gregorio"), eq(sampleSummary), any());
+        verify(emailService, times(1)).sendMonthlyReportEmailSync(eq("maria@example.com"), eq("Maria Silva"), eq(sampleSummary), any());
+        verify(cronEmailDispatchRepository, times(2)).save(any(CronEmailDispatch.class));
     }
 
     @Test
@@ -97,8 +105,8 @@ class MonthlyReportServiceTest {
 
         monthlyReportService.processMonthlyReports();
 
-        verify(emailService, never()).sendMonthlyReportEmail(eq("isaac@example.com"), any(), any(), any());
-        verify(emailService, times(1)).sendMonthlyReportEmail(eq("maria@example.com"), eq("Maria Silva"), eq(sampleSummary), any());
+        verify(emailService, never()).sendMonthlyReportEmailSync(eq("isaac@example.com"), any(), any(), any());
+        verify(emailService, times(1)).sendMonthlyReportEmailSync(eq("maria@example.com"), eq("Maria Silva"), eq(sampleSummary), any());
     }
 
     @Test
@@ -168,7 +176,7 @@ class MonthlyReportServiceTest {
 
         monthlyReportService.processMonthlyReports();
 
-        verify(emailService, never()).sendMonthlyReportEmail(eq("isaac@example.com"), any(), any(), any());
+        verify(emailService, never()).sendMonthlyReportEmailSync(eq("isaac@example.com"), any(), any(), any());
         verify(notificationService).notifyMonthlyReportReady(eq(user1), any(), eq(sampleSummary.balance()));
     }
 }

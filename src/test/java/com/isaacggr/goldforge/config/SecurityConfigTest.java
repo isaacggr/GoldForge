@@ -335,4 +335,76 @@ class SecurityConfigTest extends AbstractWebIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Erro de validação nos campos informados"));
     }
+
+    @Test
+    @DisplayName("Deve revogar JWT anterior imediatamente quando token_version do usuário for incrementado (troca de senha)")
+    @SuppressWarnings("unchecked")
+    void shouldRevokeOldJwtAfterTokenVersionIncrement() throws Exception {
+        User user = createVerifiedUser("Isaac Revoke", "revoke@example.com", "Senha123!");
+        String oldJwt = tokenService.generateToken(user);
+
+        // Simula troca de senha incrementando tokenVersion
+        user.updatePassword(passwordEncoder.encode("NovaSenha123!"));
+        String newJwt = tokenService.generateToken(user);
+
+        when(userRepository.findByIdAndDeletedFalse(user.getId())).thenReturn(Optional.of(user));
+        when(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(Page.empty());
+
+        mockMvc.perform(get("/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + oldJwt))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + newJwt))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Deve bloquear mutação via Cookie de Origin não permitida (403) e rejeitar payload > 16KB em /auth/login (413)")
+    void shouldBlockUntrustedOriginOnCookieMutationAndOversizedAuthPayload() throws Exception {
+        User user = createVerifiedUser("Isaac Origin", "origin@example.com", "Senha123!");
+        String jwt = tokenService.generateToken(user);
+        when(userRepository.findByIdAndDeletedFalse(user.getId())).thenReturn(Optional.of(user));
+
+        mockMvc.perform(post("/transactions")
+                        .cookie(new Cookie("goldforge_access_token", jwt))
+                        .header(HttpHeaders.ORIGIN, "https://atacante.example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        String oversizedBody = "{\"email\":\"a@b.com\",\"password\":\"" + "x".repeat(17_000) + "\"}";
+        mockMvc.perform(post("/auth/login")
+                        .with(req -> {
+                            req.setRemoteAddr("198.51.100.77");
+                            return req;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(oversizedBody))
+                .andExpect(status().isContentTooLarge());
+    }
+
+    @Test
+    @DisplayName("Swagger deve ser fail-closed (401) por padrão e GET /users/me/export deve exportar dados LGPD")
+    void shouldKeepSwaggerProtectedByDefaultAndExportUserData() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().isUnauthorized());
+
+        User user = createVerifiedUser("Isaac Export", "export@example.com", "Senha123!");
+        String jwt = tokenService.generateToken(user);
+        when(userRepository.findByIdAndDeletedFalse(user.getId())).thenReturn(Optional.of(user));
+        when(transactionRepository.findByUserIdOrderByDateDescCreatedAtDesc(user.getId())).thenReturn(List.of());
+        when(budgetRepository.findByUserIdOrderByYearDescMonthDescCategoryAsc(user.getId())).thenReturn(List.of());
+        when(goalRepository.findByUserIdOrderByPrimaryDescCreatedAtDesc(user.getId())).thenReturn(List.of());
+        when(billRepository.findByUserIdOrdered(user.getId())).thenReturn(List.of());
+        when(installmentGroupRepository.findByUserId(user.getId())).thenReturn(List.of());
+
+        mockMvc.perform(get("/users/me/export")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("goldforge-export.json")))
+                .andExpect(jsonPath("$.profile.email").value("export@example.com"))
+                .andExpect(jsonPath("$.transactions").isArray());
+    }
 }

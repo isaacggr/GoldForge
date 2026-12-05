@@ -9,6 +9,7 @@ public record UserPasswordUpdateDTO(
 
         @Schema(description = "Senha atual da conta autenticada", example = "SenhaAtual123!")
         @NotBlank(message = "A senha atual é obrigatória")
+        @Size(max = 128, message = "A senha atual deve ter no máximo 128 caracteres")
         String currentPassword,
 
         @Schema(description = "Nova senha segura (entre 8 e 64 caracteres, diferente da senha atual)", example = "NovaSenhaForte123!")

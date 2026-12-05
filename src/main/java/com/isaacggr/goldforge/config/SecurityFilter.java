@@ -20,6 +20,10 @@ import java.util.UUID;
 @Component
 public class SecurityFilter extends OncePerRequestFilter {
 
+    public static final String AUTH_VIA_COOKIE_ATTR = "goldforge.auth.viaCookie";
+
+    private record RecoveredToken(String value, boolean viaCookie) {}
+
     private final TokenService tokenService;
     private final UserRepository userRepository;
     private final AuthCookieProperties authCookieProperties;
@@ -41,16 +45,17 @@ public class SecurityFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        String token = recoverToken(request);
+        RecoveredToken recovered = recoverToken(request);
 
-        if (token != null) {
-            String subject = tokenService.validateToken(token);
+        if (recovered != null) {
+            TokenService.TokenClaims claims = tokenService.parseToken(recovered.value());
 
-            if (subject != null) {
+            if (claims != null && claims.subject() != null) {
                 try {
-                    UUID userId = UUID.fromString(subject);
+                    UUID userId = UUID.fromString(claims.subject());
                     userRepository.findByIdAndDeletedFalse(userId)
                             .filter(User::isEmailVerified)
+                            .filter(user -> isTokenVersionValid(claims.tokenVersion(), user.getTokenVersion()))
                             .ifPresent(user -> {
                                 var authentication = new UsernamePasswordAuthenticationToken(
                                         user,
@@ -58,6 +63,7 @@ public class SecurityFilter extends OncePerRequestFilter {
                                         Collections.emptyList()
                                 );
                                 SecurityContextHolder.getContext().setAuthentication(authentication);
+                                request.setAttribute(AUTH_VIA_COOKIE_ATTR, recovered.viaCookie());
                             });
                 } catch (IllegalArgumentException ignored) {
                     // Se o subject não for um UUID válido, ignora e segue a cadeia
@@ -68,7 +74,11 @@ public class SecurityFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String recoverToken(HttpServletRequest request) {
+    private boolean isTokenVersionValid(Integer tokenVersionClaim, int currentUserTokenVersion) {
+        return tokenVersionClaim != null && tokenVersionClaim == currentUserTokenVersion;
+    }
+
+    private RecoveredToken recoverToken(HttpServletRequest request) {
         // Prioriza o Cookie HTTP-Only First-Party; mantém Bearer Header como fallback (Swagger/Postman/Mobile)
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
@@ -77,7 +87,7 @@ public class SecurityFilter extends OncePerRequestFilter {
                 if (cookieName.equals(cookie.getName())
                         && cookie.getValue() != null
                         && !cookie.getValue().isBlank()) {
-                    return cookie.getValue();
+                    return new RecoveredToken(cookie.getValue(), true);
                 }
             }
         }
@@ -86,7 +96,6 @@ public class SecurityFilter extends OncePerRequestFilter {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return null;
         }
-        return authHeader.substring(7);
+        return new RecoveredToken(authHeader.substring(7), false);
     }
 }
-

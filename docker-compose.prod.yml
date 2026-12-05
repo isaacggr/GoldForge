@@ -5,12 +5,19 @@
 #   docker compose -f docker-compose.prod.yml up -d
 # ==============================================================================
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   goldforge-mysql:
     image: mysql:8.0
     container_name: goldforge-mysql
     restart: unless-stopped
     mem_limit: 768m
+    logging: *default-logging
     env_file:
       - .env
     environment:
@@ -38,13 +45,16 @@ services:
     container_name: goldforge-api
     restart: unless-stopped
     mem_limit: 768m
+    stop_grace_period: 25s
+    logging: *default-logging
     env_file:
       - .env
     environment:
       DB_HOST: goldforge-mysql
       DB_PORT: 3306
     ports:
-      - "8080:8080"
+      # Bind restrito ao localhost por padrão (protege atrás de proxy reverso / Cloudflare Tunnel)
+      - "${API_BIND_ADDRESS:-127.0.0.1}:8080:8080"
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
     depends_on:
@@ -62,6 +72,7 @@ services:
     container_name: goldforge-watchtower
     restart: unless-stopped
     mem_limit: 64m
+    logging: *default-logging
     environment:
       # Atualiza APENAS containers marcados com a label enable=true (nunca reinicia o MySQL)
       WATCHTOWER_LABEL_ENABLE: "true"

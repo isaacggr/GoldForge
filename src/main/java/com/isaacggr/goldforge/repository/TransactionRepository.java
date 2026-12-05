@@ -34,6 +34,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID>,
     @EntityGraph(attributePaths = {"goal", "installmentGroup"})
     Page<Transaction> findByUserId(UUID userId, Pageable pageable);
 
+    // 📦 Exportação completa de transações do usuário (LGPD - Portabilidade)
+    @EntityGraph(attributePaths = {"goal", "installmentGroup"})
+    List<Transaction> findByUserIdOrderByDateDescCreatedAtDesc(UUID userId);
+
     // 🎯 Buscar transações vinculadas a uma meta específica
     @Query("SELECT t FROM Transaction t WHERE t.goal.id = :goalId")
     List<Transaction> findByGoalId(@Param("goalId") UUID goalId);

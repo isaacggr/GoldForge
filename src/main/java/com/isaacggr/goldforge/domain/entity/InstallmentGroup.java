@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,6 +47,7 @@ public class InstallmentGroup {
 
     @OneToMany(mappedBy = "installmentGroup", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("installmentNumber ASC")
+    @BatchSize(size = 25)
     private List<Bill> bills = new ArrayList<>();
 
     @OneToMany(mappedBy = "installmentGroup", cascade = CascadeType.ALL, orphanRemoval = true)

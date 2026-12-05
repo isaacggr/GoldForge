@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,8 @@ import java.util.UUID;
 public interface UserQuestRepository extends JpaRepository<UserQuest, UUID> {
 
     List<UserQuest> findByUserIdOrderByCreatedAtDesc(UUID userId);
+
+    List<UserQuest> findByUserIdAndPeriodKeyInOrderByCreatedAtDesc(UUID userId, Collection<String> periodKeys);
 
     List<UserQuest> findByUserIdAndStatus(UUID userId, QuestStatus status);
 

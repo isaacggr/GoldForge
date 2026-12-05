@@ -1,10 +1,13 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.Bill;
+import com.isaacggr.goldforge.domain.entity.CronEmailDispatch;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.enums.BillStatus;
 import com.isaacggr.goldforge.repository.BillRepository;
+import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,25 +30,28 @@ public class BillAlertService {
     private final EmailService emailService;
     private final NotificationPreferenceService preferenceService;
     private final NotificationService notificationService;
+    private final CronEmailDispatchRepository cronEmailDispatchRepository;
 
     public BillAlertService(
             UserRepository userRepository,
             BillRepository billRepository,
             EmailService emailService,
             NotificationPreferenceService preferenceService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            CronEmailDispatchRepository cronEmailDispatchRepository
     ) {
         this.userRepository = userRepository;
         this.billRepository = billRepository;
         this.emailService = emailService;
         this.preferenceService = preferenceService;
         this.notificationService = notificationService;
+        this.cronEmailDispatchRepository = cronEmailDispatchRepository;
     }
 
     // ==========================================
     // DISPARO AGENDADO DIÁRIO (09:00 America/Sao_Paulo)
-    // Respeita preferências do usuário e alerta apenas no dia do vencimento ou N dias antes (padrão 3).
-    // I/O de rede (SMTP) executado fora de transação para blindar o pool HikariCP.
+    // Envio síncrono controlado na thread do scheduler (fora de @Transactional) para evitar
+    // saturação/descarte da fila @Async em lotes grandes, com deduplicação persistida por dia/usuário.
     // ==========================================
     @Scheduled(cron = "${app.reports.bill-alerts.cron:0 0 9 * * ?}", zone = "America/Sao_Paulo")
     public void processDailyBillAlerts() {
@@ -75,8 +81,16 @@ public class BillAlertService {
 
                 if (!billsToAlert.isEmpty()) {
                     if (prefs.isBillAlertsEmailEnabled()) {
-                        emailService.sendBillAlertEmail(user.getEmail(), user.getName(), billsToAlert, daysBefore);
-                        totalAlertsSent++;
+                        String dedupKey = "CRON_BILL_ALERT:" + today + ":" + user.getId();
+                        if (!cronEmailDispatchRepository.existsById(dedupKey)) {
+                            boolean sent = emailService.sendBillAlertEmailSync(
+                                    user.getEmail(), user.getName(), billsToAlert, daysBefore
+                            );
+                            if (sent) {
+                                cronEmailDispatchRepository.save(new CronEmailDispatch(dedupKey, AppTime.now()));
+                                totalAlertsSent++;
+                            }
+                        }
                     }
                     if (prefs.isBillAlertsInAppEnabled()) {
                         for (Bill bill : billsToAlert) {
