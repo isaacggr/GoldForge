@@ -150,6 +150,21 @@ public class NotificationService {
             BigDecimal percentageUsed,
             boolean exceeded
     ) {
+        if (budget == null) {
+            return;
+        }
+        notifyBudgetThreshold(user, budget, budget.getMonth(), budget.getYear(), spentAmount, percentageUsed, exceeded);
+    }
+
+    public void notifyBudgetThreshold(
+            User user,
+            Budget budget,
+            int referenceMonth,
+            int referenceYear,
+            BigDecimal spentAmount,
+            BigDecimal percentageUsed,
+            boolean exceeded
+    ) {
         if (user == null || user.getId() == null || budget == null || budget.getId() == null) {
             return;
         }
@@ -158,7 +173,7 @@ public class NotificationService {
             return;
         }
 
-        String periodLabel = "%02d/%d".formatted(budget.getMonth(), budget.getYear());
+        String periodLabel = "%02d/%d".formatted(referenceMonth, referenceYear);
         NotificationType type = exceeded ? NotificationType.BUDGET_EXCEEDED : NotificationType.BUDGET_WARNING;
         String title = exceeded
                 ? "Orçamento ultrapassado: " + budget.getCategory()
@@ -171,7 +186,7 @@ public class NotificationService {
                         .formatted(percentageUsed, budget.getCategory(), periodLabel,
                                 formatCurrency(spentAmount), formatCurrency(budget.getAmount()));
 
-        String dedupKey = "%s:%d-%02d:%s".formatted(type.name(), budget.getYear(), budget.getMonth(), budget.getId());
+        String dedupKey = "%s:%d-%02d:%s".formatted(type.name(), referenceYear, referenceMonth, budget.getId());
         createIfNotExists(user, type, title, message, "BUDGET", budget.getId(), dedupKey);
     }
 

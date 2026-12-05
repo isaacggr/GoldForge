@@ -91,17 +91,19 @@ public class BudgetController {
         return ResponseEntity.ok(budgetService.update(id, user.getId(), dto));
     }
 
-    // ✅ Excluir orçamento (Hard delete definitivo com Zero IDOR)
+    // ✅ Excluir orçamento (Hard delete definitivo no mês de origem, ou encerra recorrência a partir do mês/ano informado)
     @DeleteMapping("/{id}")
-    @Operation(summary = "Excluir orçamento", description = "Exclui fisicamente e em definitivo um orçamento pertencente ao usuário autenticado (Hard Delete)")
-    @ApiResponse(responseCode = "204", description = "Orçamento excluído com sucesso")
+    @Operation(summary = "Excluir orçamento", description = "Exclui fisicamente um orçamento no mês de origem ou encerra a recorrência a partir do mês/ano informado, preservando meses anteriores")
+    @ApiResponse(responseCode = "204", description = "Orçamento excluído ou recorrência encerrada com sucesso")
     @ApiResponse(responseCode = "404", description = "Orçamento não encontrado para o usuário autenticado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> delete(
             @PathVariable @Parameter(description = "Identificador único (UUID) do orçamento", example = "6fa85f64-5717-4562-b3fc-2c963f66afa6") UUID id,
+            @RequestParam(required = false) @Parameter(description = "Mês de referência opcional para encerrar recorrência a partir deste período", example = "12") Integer month,
+            @RequestParam(required = false) @Parameter(description = "Ano de referência opcional para encerrar recorrência a partir deste período", example = "2026") Integer year,
             @AuthenticationPrincipal User user
     ) {
-        budgetService.delete(id, user.getId());
+        budgetService.delete(id, user.getId(), month, year);
         return ResponseEntity.noContent().build();
     }
 }

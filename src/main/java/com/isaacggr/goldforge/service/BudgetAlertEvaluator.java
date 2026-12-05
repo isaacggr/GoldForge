@@ -14,8 +14,9 @@ import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 
 /**
- * Avalia em tempo real se o orçamento mensal de uma categoria atingiu o limite de alerta (80%)
- * ou foi ultrapassado (> 100%), evitando dependência circular entre TransactionService e BudgetService.
+ * Avalia em tempo real se o orçamento mensal (concreto ou recorrente) de uma categoria
+ * atingiu o limite de alerta (80%) ou foi ultrapassado (> 100%), evitando dependência
+ * circular entre TransactionService e BudgetService.
  */
 @Component
 public class BudgetAlertEvaluator {
@@ -44,18 +45,29 @@ public class BudgetAlertEvaluator {
         String normalizedCategory = Transaction.normalizeCategory(rawCategory);
         int month = referenceDate.getMonthValue();
         int year = referenceDate.getYear();
+        int targetPeriod = Budget.toYearMonthValue(year, month);
 
-        budgetRepository.findByUserIdAndCategoryAndMonthAndYear(user.getId(), normalizedCategory, month, year)
-                .ifPresent(budget -> evaluateBudget(user, budget));
+        budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                        user.getId(), normalizedCategory, month, year, targetPeriod)
+                .stream()
+                .findFirst()
+                .ifPresent(budget -> evaluateBudget(user, budget, month, year));
     }
 
     public void evaluateBudget(User user, Budget budget) {
+        if (budget == null) {
+            return;
+        }
+        evaluateBudget(user, budget, budget.getMonth(), budget.getYear());
+    }
+
+    public void evaluateBudget(User user, Budget budget, int referenceMonth, int referenceYear) {
         if (user == null || budget == null || budget.getAmount() == null
                 || budget.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             return;
         }
 
-        LocalDate startDate = LocalDate.of(budget.getYear(), budget.getMonth(), 1);
+        LocalDate startDate = LocalDate.of(referenceYear, referenceMonth, 1);
         LocalDate endDate = startDate.with(TemporalAdjusters.lastDayOfMonth());
 
         BigDecimal spent = transactionRepository.sumAmountByTypeAndCategoryAndPeriod(
@@ -74,7 +86,9 @@ public class BudgetAlertEvaluator {
 
         boolean exceeded = safeSpent.compareTo(budget.getAmount()) > 0;
         if (exceeded || percentageUsed.compareTo(WARNING_PERCENTAGE_THRESHOLD) >= 0) {
-            notificationService.notifyBudgetThreshold(user, budget, safeSpent, percentageUsed, exceeded);
+            notificationService.notifyBudgetThreshold(
+                    user, budget, referenceMonth, referenceYear, safeSpent, percentageUsed, exceeded
+            );
         }
     }
 }

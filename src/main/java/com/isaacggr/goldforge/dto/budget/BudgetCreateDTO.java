@@ -28,6 +28,17 @@ public record BudgetCreateDTO(
         @Schema(description = "Ano de referência", example = "2026")
         @NotNull(message = "O ano é obrigatório")
         @Min(value = 2000, message = "O ano deve ser no mínimo 2000")
-        Integer year
+        @Max(value = 2100, message = "O ano deve ser no máximo 2100")
+        Integer year,
+
+        @Schema(description = "Indica se o orçamento deve repetir automaticamente todos os meses a partir deste período", example = "true")
+        Boolean recurring
 ) {
+    public BudgetCreateDTO(String category, BigDecimal amount, Integer month, Integer year) {
+        this(category, amount, month, year, false);
+    }
+
+    public boolean isRecurring() {
+        return Boolean.TRUE.equals(recurring);
+    }
 }

@@ -157,8 +157,12 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
         Budget existing = new Budget(authenticatedUser, "ALIMENTACAO", new BigDecimal("800.00"), 11, 2026);
         ReflectionTestUtils.setField(existing, "id", budgetId);
 
-        when(budgetRepository.existsByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTACAO", 11, 2026))
-                .thenReturn(false);
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTACAO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of());
+        when(budgetRepository.findFutureBudgetsForCategory(
+                userId, "ALIMENTACAO", Budget.toYearMonthValue(2026, 11), null))
+                .thenReturn(List.of());
         when(budgetRepository.save(any(Budget.class))).thenAnswer(invocation -> {
             Budget b = invocation.getArgument(0);
             if (b.getId() == null) {
@@ -175,12 +179,15 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
                                   "category": "alimentacao",
                                   "amount": 800.00,
                                   "month": 11,
-                                  "year": 2026
+                                  "year": 2026,
+                                  "recurring": true
                                 }
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost/budgets/" + budgetId))
-                .andExpect(jsonPath("$.category").value("ALIMENTACAO"));
+                .andExpect(jsonPath("$.category").value("ALIMENTACAO"))
+                .andExpect(jsonPath("$.recurring").value(true))
+                .andExpect(jsonPath("$.inherited").value(false));
 
         when(budgetRepository.findByIdAndUserId(budgetId, userId))
                 .thenReturn(Optional.of(existing));

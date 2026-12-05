@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -29,6 +30,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,12 +66,13 @@ class BudgetServiceTest {
     }
 
     @Test
-    @DisplayName("Deve criar um orçamento com sucesso")
+    @DisplayName("Deve criar um orçamento avulso com sucesso")
     void create_Success() {
         BudgetCreateDTO dto = new BudgetCreateDTO("ALIMENTACAO", new BigDecimal("800.00"), 11, 2026);
 
-        when(budgetRepository.existsByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTACAO", dto.month(), dto.year()))
-                .thenReturn(false);
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTACAO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of());
         when(budgetRepository.save(any(Budget.class))).thenReturn(sampleBudget);
 
         BudgetResponseDTO response = budgetService.create(userId, sampleUser, dto);
@@ -78,32 +82,76 @@ class BudgetServiceTest {
         assertEquals(new BigDecimal("800.00"), response.amount());
         assertEquals(11, response.month());
         assertEquals(2026, response.year());
+        assertFalse(response.recurring());
+        assertFalse(response.inherited());
         verify(budgetRepository, times(1)).save(any(Budget.class));
     }
 
     @Test
-    @DisplayName("Deve lançar ConflictException quando já existir orçamento para a categoria no mês/ano")
+    @DisplayName("Deve criar orçamento recorrente limitando o fim antes de um orçamento futuro existente")
+    void create_Recurring_CapsBeforeExistingFutureBudget() {
+        BudgetCreateDTO dto = new BudgetCreateDTO("ALIMENTACAO", new BigDecimal("800.00"), 10, 2026, true);
+        Budget futureBudget = new Budget(sampleUser, "ALIMENTACAO", new BigDecimal("1000.00"), 1, 2027, false);
+        ReflectionTestUtils.setField(futureBudget, "id", UUID.randomUUID());
+
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTACAO", 10, 2026, Budget.toYearMonthValue(2026, 10)))
+                .thenReturn(List.of());
+        when(budgetRepository.findFutureBudgetsForCategory(
+                userId, "ALIMENTACAO", Budget.toYearMonthValue(2026, 10), null))
+                .thenReturn(List.of(futureBudget));
+        when(budgetRepository.save(any(Budget.class))).thenAnswer(invocation -> {
+            Budget b = invocation.getArgument(0);
+            ReflectionTestUtils.setField(b, "id", budgetId);
+            return b;
+        });
+
+        BudgetResponseDTO response = budgetService.create(userId, sampleUser, dto);
+
+        assertTrue(response.recurring());
+        ArgumentCaptor<Budget> captor = ArgumentCaptor.forClass(Budget.class);
+        verify(budgetRepository).save(captor.capture());
+        assertEquals(12, captor.getValue().getRecurrenceEndMonth());
+        assertEquals(2026, captor.getValue().getRecurrenceEndYear());
+    }
+
+    @Test
+    @DisplayName("Deve lançar ConflictException quando já existir orçamento ativo (concreto ou herdado) no mês/ano")
     void create_ThrowsConflictException_WhenAlreadyExists() {
         BudgetCreateDTO dto = new BudgetCreateDTO("ALIMENTACAO", new BigDecimal("800.00"), 11, 2026);
 
-        when(budgetRepository.existsByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTACAO", dto.month(), dto.year()))
-                .thenReturn(true);
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTACAO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(sampleBudget));
 
         assertThrows(ConflictException.class, () -> budgetService.create(userId, sampleUser, dto));
         verify(budgetRepository, never()).save(any(Budget.class));
     }
 
     @Test
-    @DisplayName("Deve listar orçamentos do período com sucesso")
-    void listByPeriod_Success() {
-        when(budgetRepository.findByUserIdAndMonthAndYear(userId, 11, 2026))
-                .thenReturn(List.of(sampleBudget));
+    @DisplayName("Deve listar orçamentos do período incluindo recorrentes herdados e priorizando concreto do mês")
+    void listByPeriod_IncludesInheritedAndPrioritizesConcrete() {
+        Budget inheritedRecurring = new Budget(sampleUser, "MORADIA", new BigDecimal("1500.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(inheritedRecurring, "id", UUID.randomUUID());
+        Budget olderFood = new Budget(sampleUser, "ALIMENTACAO", new BigDecimal("700.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(olderFood, "id", UUID.randomUUID());
+
+        when(budgetRepository.findActiveCandidatesForPeriod(
+                userId, 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(olderFood, sampleBudget, inheritedRecurring));
 
         List<BudgetResponseDTO> result = budgetService.listByPeriod(userId, 11, 2026);
 
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals(sampleBudget.getCategory(), result.getFirst().category());
+        assertEquals(2, result.size());
+        assertEquals("ALIMENTACAO", result.get(0).category());
+        assertEquals(new BigDecimal("800.00"), result.get(0).amount());
+        assertFalse(result.get(0).inherited());
+
+        assertEquals("MORADIA", result.get(1).category());
+        assertEquals(11, result.get(1).month());
+        assertEquals(2026, result.get(1).year());
+        assertTrue(result.get(1).recurring());
+        assertTrue(result.get(1).inherited());
     }
 
     @Test
@@ -123,7 +171,8 @@ class BudgetServiceTest {
             String expectedPercentage,
             boolean expectedExceeded
     ) {
-        when(budgetRepository.findByUserIdAndMonthAndYear(userId, 11, 2026))
+        when(budgetRepository.findActiveCandidatesForPeriod(
+                userId, 11, 2026, Budget.toYearMonthValue(2026, 11)))
                 .thenReturn(List.of(sampleBudget));
         when(transactionRepository.sumAmountByCategory(eq(userId), eq(TransactionType.EXPENSE), any(LocalDate.class), any(LocalDate.class)))
                 .thenReturn(expenses);
@@ -138,6 +187,8 @@ class BudgetServiceTest {
         assertEquals(new BigDecimal(expectedRemaining), progress.remainingAmount());
         assertEquals(new BigDecimal(expectedPercentage), progress.percentageUsed());
         assertEquals(expectedExceeded, progress.exceeded());
+        assertFalse(progress.recurring());
+        assertFalse(progress.inherited());
     }
 
     @Test
@@ -154,18 +205,18 @@ class BudgetServiceTest {
         assertEquals(new BigDecimal("1200.00"), response.amount());
         assertEquals(11, response.month());
         assertEquals(2026, response.year());
-        verify(budgetRepository, never()).existsByUserIdAndCategoryAndMonthAndYearAndIdNot(any(), any(), anyInt(), anyInt(), any());
+        verify(budgetRepository, never()).findActiveCandidatesForCategoryAndPeriod(any(), any(), anyInt(), anyInt(), anyInt());
     }
 
     @Test
-    @DisplayName("Deve atualizar categoria e período do orçamento quando não houver conflito")
+    @DisplayName("Deve atualizar categoria e período do orçamento avulso quando não houver conflito")
     void update_Success_ChangingCategoryAndPeriod() {
         BudgetUpdateDTO dto = new BudgetUpdateDTO("transporte", new BigDecimal("550.00"), 12, 2026);
         when(budgetRepository.findByIdAndUserId(budgetId, userId))
                 .thenReturn(Optional.of(sampleBudget));
-        when(budgetRepository.existsByUserIdAndCategoryAndMonthAndYearAndIdNot(
-                userId, "TRANSPORTE", 12, 2026, budgetId))
-                .thenReturn(false);
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "TRANSPORTE", 12, 2026, Budget.toYearMonthValue(2026, 12)))
+                .thenReturn(List.of());
         when(budgetRepository.save(sampleBudget)).thenReturn(sampleBudget);
 
         BudgetResponseDTO response = budgetService.update(budgetId, userId, dto);
@@ -178,14 +229,57 @@ class BudgetServiceTest {
     }
 
     @Test
+    @DisplayName("Deve dividir orçamento recorrente ao editar em mês subsequente preservando histórico anterior")
+    void update_RecurringInSubsequentMonth_SplitsAndPreservesPastHistory() {
+        Budget recurringOrigin = new Budget(sampleUser, "ALIMENTACAO", new BigDecimal("800.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(recurringOrigin, "id", budgetId);
+
+        UUID splitId = UUID.randomUUID();
+        BudgetUpdateDTO dto = new BudgetUpdateDTO("ALIMENTACAO", new BigDecimal("1000.00"), 12, 2026, true);
+
+        when(budgetRepository.findByIdAndUserId(budgetId, userId)).thenReturn(Optional.of(recurringOrigin));
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTACAO", 12, 2026, Budget.toYearMonthValue(2026, 12)))
+                .thenReturn(List.of(recurringOrigin));
+        when(budgetRepository.findFutureBudgetsForCategory(
+                userId, "ALIMENTACAO", Budget.toYearMonthValue(2026, 12), budgetId))
+                .thenReturn(List.of());
+        when(budgetRepository.save(any(Budget.class))).thenAnswer(invocation -> {
+            Budget b = invocation.getArgument(0);
+            if (b.getId() == null) {
+                ReflectionTestUtils.setField(b, "id", splitId);
+            }
+            return b;
+        });
+
+        BudgetResponseDTO response = budgetService.update(budgetId, userId, dto);
+
+        // Origem (Out/2026) preservada com R$ 800 e encerrada em Nov/2026
+        assertEquals(new BigDecimal("800.00"), recurringOrigin.getAmount());
+        assertEquals(11, recurringOrigin.getRecurrenceEndMonth());
+        assertEquals(2026, recurringOrigin.getRecurrenceEndYear());
+
+        // Novo registro concreto em Dez/2026 com R$ 1.000 e recurring=true
+        assertEquals(splitId, response.id());
+        assertEquals(new BigDecimal("1000.00"), response.amount());
+        assertEquals(12, response.month());
+        assertEquals(2026, response.year());
+        assertTrue(response.recurring());
+        assertFalse(response.inherited());
+    }
+
+    @Test
     @DisplayName("Deve lançar ConflictException ao atualizar orçamento para chave já ocupada por outro orçamento")
     void update_ThrowsConflict_WhenTargetKeyAlreadyExists() {
+        Budget anotherBudget = new Budget(sampleUser, "TRANSPORTE", new BigDecimal("500.00"), 11, 2026);
+        ReflectionTestUtils.setField(anotherBudget, "id", UUID.randomUUID());
+
         BudgetUpdateDTO dto = new BudgetUpdateDTO("transporte", new BigDecimal("500.00"), 11, 2026);
         when(budgetRepository.findByIdAndUserId(budgetId, userId))
                 .thenReturn(Optional.of(sampleBudget));
-        when(budgetRepository.existsByUserIdAndCategoryAndMonthAndYearAndIdNot(
-                userId, "TRANSPORTE", 11, 2026, budgetId))
-                .thenReturn(true);
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "TRANSPORTE", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(anotherBudget));
 
         assertThrows(ConflictException.class, () -> budgetService.update(budgetId, userId, dto));
         verify(budgetRepository, never()).save(any(Budget.class));
@@ -202,7 +296,7 @@ class BudgetServiceTest {
     }
 
     @Test
-    @DisplayName("Deve excluir fisicamente o orçamento com sucesso (Hard Delete)")
+    @DisplayName("Deve excluir fisicamente o orçamento no mês de origem (Hard Delete)")
     void delete_Success() {
         when(budgetRepository.findByIdAndUserId(budgetId, userId))
                 .thenReturn(Optional.of(sampleBudget));
@@ -210,6 +304,38 @@ class BudgetServiceTest {
         budgetService.delete(budgetId, userId);
 
         verify(budgetRepository, times(1)).delete(sampleBudget);
+    }
+
+    @Test
+    @DisplayName("Deve encerrar recorrência preservando meses anteriores ao excluir em mês subsequente")
+    void delete_RecurringInSubsequentMonth_EndsRecurrenceWithoutDeletingHistory() {
+        Budget recurringOrigin = new Budget(sampleUser, "ALIMENTACAO", new BigDecimal("800.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(recurringOrigin, "id", budgetId);
+
+        when(budgetRepository.findByIdAndUserId(budgetId, userId))
+                .thenReturn(Optional.of(recurringOrigin));
+
+        budgetService.delete(budgetId, userId, 12, 2026);
+
+        assertEquals(11, recurringOrigin.getRecurrenceEndMonth());
+        assertEquals(2026, recurringOrigin.getRecurrenceEndYear());
+        verify(budgetRepository).save(recurringOrigin);
+        verify(budgetRepository, never()).delete(any(Budget.class));
+    }
+
+    @Test
+    @DisplayName("Deve excluir fisicamente orçamento recorrente quando excluído no próprio mês de origem")
+    void delete_RecurringInOriginMonth_HardDeletes() {
+        Budget recurringOrigin = new Budget(sampleUser, "ALIMENTACAO", new BigDecimal("800.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(recurringOrigin, "id", budgetId);
+
+        when(budgetRepository.findByIdAndUserId(budgetId, userId))
+                .thenReturn(Optional.of(recurringOrigin));
+
+        budgetService.delete(budgetId, userId, 10, 2026);
+
+        verify(budgetRepository).delete(recurringOrigin);
+        verify(budgetRepository, never()).save(any(Budget.class));
     }
 
     @Test

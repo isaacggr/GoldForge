@@ -26,6 +26,13 @@ public record BudgetUpdateDTO(
 
         @Schema(description = "Novo ano de referência (opcional; mantém o atual se omitido)", example = "2026")
         @Min(value = 2000, message = "O ano deve ser no mínimo 2000")
-        Integer year
+        @Max(value = 2100, message = "O ano deve ser no máximo 2100")
+        Integer year,
+
+        @Schema(description = "Indica se o orçamento deve repetir todos os meses (opcional; mantém o valor atual se omitido)", example = "true")
+        Boolean recurring
 ) {
+    public BudgetUpdateDTO(String category, BigDecimal amount, Integer month, Integer year) {
+        this(category, amount, month, year, null);
+    }
 }
