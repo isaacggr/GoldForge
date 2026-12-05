@@ -2,6 +2,7 @@ package com.isaacggr.goldforge.config;
 
 import com.isaacggr.goldforge.exception.ErrorResponse;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -32,15 +33,27 @@ public class SecurityConfig {
     private final SecurityFilter securityFilter;
     private final ObjectMapper objectMapper;
     private final String allowedOrigins;
+    private final boolean swaggerEnabled;
 
     public SecurityConfig(
             SecurityFilter securityFilter,
             ObjectMapper objectMapper,
-            @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173}") String allowedOrigins
+            String allowedOrigins
+    ) {
+        this(securityFilter, objectMapper, allowedOrigins, false);
+    }
+
+    @Autowired
+    public SecurityConfig(
+            SecurityFilter securityFilter,
+            ObjectMapper objectMapper,
+            @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173}") String allowedOrigins,
+            @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerEnabled
     ) {
         this.securityFilter = securityFilter;
         this.objectMapper = objectMapper;
         this.allowedOrigins = allowedOrigins;
+        this.swaggerEnabled = swaggerEnabled;
     }
 
     @Bean
@@ -49,7 +62,11 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, RateLimitFilter rateLimitFilter) throws Exception {
+    public SecurityFilterChain filterChain(
+            HttpSecurity http,
+            RateLimitFilter rateLimitFilter,
+            CookieOriginValidationFilter cookieOriginValidationFilter
+    ) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
@@ -75,17 +92,19 @@ public class SecurityConfig {
                     )
                 )
             )
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers(
-                    "/v3/api-docs/**",
-                    "/swagger-ui/**",
-                    "/swagger-ui.html"
-                ).permitAll()
-                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                .requestMatchers("/auth/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/users").permitAll()
-                .anyRequest().authenticated()
-            )
+            .authorizeHttpRequests(auth -> {
+                if (swaggerEnabled) {
+                    auth.requestMatchers(
+                        "/v3/api-docs/**",
+                        "/swagger-ui/**",
+                        "/swagger-ui.html"
+                    ).permitAll();
+                }
+                auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                    .requestMatchers("/auth/**").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/users").permitAll()
+                    .anyRequest().authenticated();
+            })
             .headers(headers -> headers
                 .frameOptions(frame -> frame.deny())
                 .contentTypeOptions(Customizer.withDefaults())
@@ -93,7 +112,8 @@ public class SecurityConfig {
                         ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
             )
             .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterAfter(rateLimitFilter, SecurityFilter.class);
+            .addFilterAfter(cookieOriginValidationFilter, SecurityFilter.class)
+            .addFilterAfter(rateLimitFilter, CookieOriginValidationFilter.class);
 
         return http.build();
     }
@@ -102,6 +122,16 @@ public class SecurityConfig {
     public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter rateLimitFilter) {
         // Evita execução duplicada fora da SecurityFilterChain; dentro da chain roda após o CorsFilter.
         FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>(rateLimitFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<CookieOriginValidationFilter> cookieOriginFilterRegistration(
+            CookieOriginValidationFilter cookieOriginValidationFilter
+    ) {
+        FilterRegistrationBean<CookieOriginValidationFilter> registration =
+                new FilterRegistrationBean<>(cookieOriginValidationFilter);
         registration.setEnabled(false);
         return registration;
     }

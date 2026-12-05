@@ -37,6 +37,9 @@ public class User {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(nullable = false)
     private boolean deleted = false;
 
@@ -44,10 +47,10 @@ public class User {
     private LocalDateTime deletedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     // Construtor de domínio
     public User(String name, String email, String passwordHash) {
@@ -56,22 +59,23 @@ public class User {
         this.passwordHash = passwordHash;
         this.avatarId = "avatar-01";
         this.emailVerified = false;
+        this.tokenVersion = 0;
         this.deleted = false;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     // ======================
@@ -88,6 +92,7 @@ public class User {
     public void markAsDeleted() {
         this.deleted = true;
         this.deletedAt = AppTime.now();
+        this.tokenVersion++;
     }
 
     public boolean canReactivate(LocalDateTime referenceTime) {
@@ -118,5 +123,10 @@ public class User {
 
     public void updatePassword(String newPasswordHash) {
         this.passwordHash = newPasswordHash;
+        this.tokenVersion++;
+    }
+
+    public void revokeTokens() {
+        this.tokenVersion++;
     }
 }

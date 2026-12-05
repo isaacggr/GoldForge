@@ -17,6 +17,9 @@ public interface BudgetRepository extends JpaRepository<Budget, UUID> {
     // 📅 Listar todos os orçamentos concretos do usuário para um determinado mês e ano
     List<Budget> findByUserIdAndMonthAndYear(UUID userId, int month, int year);
 
+    // 📦 Exportação completa de orçamentos do usuário (LGPD - Portabilidade)
+    List<Budget> findByUserIdOrderByYearDescMonthDescCategoryAsc(UUID userId);
+
     // 🔁 Buscar orçamentos concretos do período + orçamentos recorrentes vigentes iniciados antes do período
     @Query("""
             SELECT b FROM Budget b

@@ -427,16 +427,25 @@ class InstallmentServiceTest {
     }
 
     @Test
-    @DisplayName("Deve configurar @EntityGraph(attributePaths = bills) no InstallmentGroupRepository para evitar LazyInitializationException")
-    void repositoryMethods_ShouldDeclareEntityGraphForBills() throws NoSuchMethodException {
+    @DisplayName("Deve usar @EntityGraph em buscas não paginadas e @BatchSize sem @EntityGraph na query paginada (evita HHH90003004)")
+    void repositoryMethods_ShouldDeclareEntityGraphForBills() throws NoSuchMethodException, NoSuchFieldException {
         Method findById = InstallmentGroupRepository.class.getMethod("findByIdAndUserId", UUID.class, UUID.class);
         Method findByUserPaged = InstallmentGroupRepository.class.getMethod("findByUserId", UUID.class, Pageable.class);
         Method findByUserList = InstallmentGroupRepository.class.getMethod("findByUserId", UUID.class);
 
-        for (Method m : List.of(findById, findByUserPaged, findByUserList)) {
+        for (Method m : List.of(findById, findByUserList)) {
             EntityGraph graph = m.getAnnotation(EntityGraph.class);
             assertNotNull(graph, "Faltando @EntityGraph em " + m.getName());
             assertTrue(Arrays.asList(graph.attributePaths()).contains("bills"));
         }
+
+        assertNull(
+                findByUserPaged.getAnnotation(EntityGraph.class),
+                "Query paginada não deve usar @EntityGraph em coleção @OneToMany para evitar paginação em memória (HHH90003004)"
+        );
+        assertNotNull(
+                InstallmentGroup.class.getDeclaredField("bills").getAnnotation(org.hibernate.annotations.BatchSize.class),
+                "Coleção bills deve declarar @BatchSize para hidratação em lote"
+        );
     }
 }

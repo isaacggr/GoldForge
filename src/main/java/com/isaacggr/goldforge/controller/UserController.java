@@ -5,11 +5,15 @@ import com.isaacggr.goldforge.dto.notification.NotificationPreferenceResponseDTO
 import com.isaacggr.goldforge.dto.notification.NotificationPreferenceUpdateDTO;
 import com.isaacggr.goldforge.dto.user.AvatarUpdateDTO;
 import com.isaacggr.goldforge.dto.user.UserCreateDTO;
+import com.isaacggr.goldforge.dto.user.UserDataExportDTO;
 import com.isaacggr.goldforge.dto.user.UserPasswordUpdateDTO;
 import com.isaacggr.goldforge.dto.user.UserProfileUpdateDTO;
 import com.isaacggr.goldforge.dto.user.UserResponseDTO;
 import com.isaacggr.goldforge.exception.ErrorResponse;
+import com.isaacggr.goldforge.service.AuthCookieService;
 import com.isaacggr.goldforge.service.NotificationPreferenceService;
+import com.isaacggr.goldforge.service.TokenService;
+import com.isaacggr.goldforge.service.UserDataExportService;
 import com.isaacggr.goldforge.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -17,6 +21,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -32,15 +38,27 @@ public class UserController {
 
     private final UserService service;
     private final NotificationPreferenceService preferenceService;
+    private final UserDataExportService userDataExportService;
+    private final TokenService tokenService;
+    private final AuthCookieService authCookieService;
 
-    public UserController(UserService service, NotificationPreferenceService preferenceService) {
+    public UserController(
+            UserService service,
+            NotificationPreferenceService preferenceService,
+            UserDataExportService userDataExportService,
+            TokenService tokenService,
+            AuthCookieService authCookieService
+    ) {
         this.service = service;
         this.preferenceService = preferenceService;
+        this.userDataExportService = userDataExportService;
+        this.tokenService = tokenService;
+        this.authCookieService = authCookieService;
     }
 
     // ✅ Criar usuário (Rota pública de cadastro)
     @PostMapping
-    @Operation(summary = "Cadastrar usuário", description = "Cria um novo usuário na aplicação com senha criptografada via BCrypt. Rota pública.")
+    @Operation(summary = "Cadastrar usuário", description = "Cria um novo usuário na aplicação com senha criptografada via Argon2id. Rota pública.")
     @ApiResponse(responseCode = "201", description = "Usuário criado com sucesso")
     @ApiResponse(responseCode = "409", description = "E-mail já cadastrado ou em período de retenção de 30 dias",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
@@ -66,6 +84,19 @@ public class UserController {
             @AuthenticationPrincipal User user
     ) {
         return ResponseEntity.ok(service.findById(user.getId()));
+    }
+
+    // ✅ Exportar dados do usuário autenticado (LGPD - Direito à Portabilidade)
+    @GetMapping("/me/export")
+    @Operation(summary = "Exportar dados da conta (LGPD)", description = "Retorna um pacote JSON com perfil, transações, orçamentos, metas, contas e parcelamentos do usuário autenticado")
+    @ApiResponse(responseCode = "200", description = "Exportação gerada com sucesso")
+    public ResponseEntity<UserDataExportDTO> exportMyData(
+            @AuthenticationPrincipal User user
+    ) {
+        UserDataExportDTO payload = userDataExportService.exportUserData(user.getId());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"goldforge-export.json\"")
+                .body(payload);
     }
 
     // ✅ Atualizar nome do perfil autenticado (Zero IDOR)
@@ -94,9 +125,9 @@ public class UserController {
         return ResponseEntity.ok(service.updateAvatar(user.getId(), dto.avatarId()));
     }
 
-    // ✅ Alterar senha do usuário autenticado (exige senha atual, sem código por e-mail)
+    // ✅ Alterar senha do usuário autenticado (revoga tokens antigos em outros dispositivos e renova cookie atual)
     @PatchMapping("/me/password")
-    @Operation(summary = "Alterar senha do perfil autenticado", description = "Altera a senha da conta autenticada validando a senha atual via BCrypt, sem envio de código por e-mail")
+    @Operation(summary = "Alterar senha do perfil autenticado", description = "Altera a senha da conta autenticada validando a senha atual, revogando sessões anteriores e renovando o cookie da sessão atual")
     @ApiResponse(responseCode = "200", description = "Senha alterada com sucesso")
     @ApiResponse(responseCode = "404", description = "Usuário não encontrado",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
@@ -104,8 +135,15 @@ public class UserController {
             @RequestBody @Valid UserPasswordUpdateDTO dto,
             @AuthenticationPrincipal User user
     ) {
-        service.changePassword(user.getId(), dto);
-        return ResponseEntity.ok(Map.of("message", "Senha alterada com sucesso."));
+        User updatedUser = service.changePassword(user.getId(), dto);
+        String refreshedToken = tokenService.generateToken(updatedUser);
+        ResponseCookie refreshedCookie = authCookieService.createAuthCookie(
+                refreshedToken,
+                tokenService.getExpirationMillis()
+        );
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshedCookie.toString())
+                .body(Map.of("message", "Senha alterada com sucesso."));
     }
 
     @GetMapping("/me/notification-preferences")
@@ -137,7 +175,7 @@ public class UserController {
         return ResponseEntity.ok(preferenceService.updatePreferences(user.getId(), dto));
     }
 
-    // ✅ Excluir própria conta (Zero IDOR)
+    // ✅ Excluir própria conta (Zero IDOR + limpa cookie de sessão)
     @DeleteMapping("/me")
     @Operation(summary = "Excluir própria conta", description = "Realiza a exclusão lógica (soft delete) da conta do próprio usuário autenticado com período de retenção de 30 dias")
     @ApiResponse(responseCode = "204", description = "Conta desativada com sucesso")
@@ -149,6 +187,9 @@ public class UserController {
             @AuthenticationPrincipal User user
     ) {
         service.delete(user.getId());
-        return ResponseEntity.noContent().build();
+        ResponseCookie logoutCookie = authCookieService.createLogoutCookie();
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, logoutCookie.toString())
+                .build();
     }
 }

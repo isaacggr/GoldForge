@@ -14,3 +14,7 @@ jwt:
   secret: test-secret-key-for-unit-tests-only-min-256-bits-length
   expiration: 3600000
 
+app:
+  mail:
+    retry-delay-ms: 0
+

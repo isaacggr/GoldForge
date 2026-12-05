@@ -144,9 +144,9 @@ public class UserService {
     }
 
     // ======================
-    // CHANGE PASSWORD (Autenticado com senha atual, sem código por e-mail)
+    // CHANGE PASSWORD (Autenticado com senha atual, revoga sessões anteriores via token_version)
     // ======================
-    public void changePassword(UUID id, UserPasswordUpdateDTO dto) {
+    public User changePassword(UUID id, UserPasswordUpdateDTO dto) {
         User user = findActiveUserById(id);
 
         if (!passwordEncoder.matches(dto.currentPassword(), user.getPasswordHash())) {
@@ -158,7 +158,8 @@ public class UserService {
         }
 
         user.updatePassword(passwordEncoder.encode(dto.newPassword()));
-        userRepository.save(user);
+        User saved = userRepository.save(user);
+        return saved != null ? saved : user;
     }
 
     // ======================

@@ -31,7 +31,8 @@ USER appuser
 
 EXPOSE 8080
 
-# JVM configurada para respeitar o mem_limit do container (MaxRAMPercentage=75%)
-ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Duser.timezone=America/Sao_Paulo -Djava.security.egd=file:/dev/./urandom"
+# JVM configurada para respeitar o mem_limit do container com folga off-heap para Argon2id
+ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=60.0 -Duser.timezone=America/Sao_Paulo -Djava.security.egd=file:/dev/./urandom"
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+# exec garante que a JVM seja PID 1 e receba SIGTERM para Graceful Shutdown limpo
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

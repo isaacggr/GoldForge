@@ -16,7 +16,10 @@ import com.isaacggr.goldforge.dto.budget.BudgetResponseDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetUpdateDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.service.BudgetService;
+import com.isaacggr.goldforge.service.InstallmentService;
 import com.isaacggr.goldforge.service.VerificationTokenService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,6 +77,9 @@ class JpaPersistenceIntegrationTest {
 
     @Autowired
     private BudgetService budgetService;
+
+    @Autowired
+    private InstallmentService installmentService;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -141,6 +147,11 @@ class JpaPersistenceIntegrationTest {
         // Fora de qualquer transação aberta (open-in-view=false): acessar getBills() não deve lançar LazyInitializationException
         InstallmentGroup loaded = installmentGroupRepository.findByIdAndUserId(group.getId(), user.getId()).orElseThrow();
         assertEquals(2, loaded.getBills().size());
+
+        // Paginação real no SQL (sem @EntityGraph na query paginada) com bills hidratadas em lote (@BatchSize)
+        Page<InstallmentGroup> page = installmentService.listByUser(user.getId(), PageRequest.of(0, 10));
+        assertEquals(1, page.getTotalElements());
+        assertEquals(2, page.getContent().getFirst().getBills().size());
     }
 
     @Test

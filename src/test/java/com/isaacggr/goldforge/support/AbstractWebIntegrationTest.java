@@ -2,6 +2,7 @@ package com.isaacggr.goldforge.support;
 
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.repository.BillRepository;
+import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.InstallmentGroupRepository;
 import com.isaacggr.goldforge.repository.BudgetRepository;
 import com.isaacggr.goldforge.repository.GoalContributionRepository;
@@ -86,6 +87,9 @@ public abstract class AbstractWebIntegrationTest {
 
     @MockitoBean
     protected VerificationTokenRepository verificationTokenRepository;
+
+    @MockitoBean
+    protected CronEmailDispatchRepository cronEmailDispatchRepository;
 
     @MockitoBean
     protected JavaMailSender mailSender;

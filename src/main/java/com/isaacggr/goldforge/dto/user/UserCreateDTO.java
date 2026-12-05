@@ -15,6 +15,7 @@ public record UserCreateDTO(
         @Schema(description = "E-mail de acesso (deve ser único)", example = "isaac@exemplo.com")
         @Email(message = "Formato de e-mail inválido")
         @NotBlank(message = "O e-mail é obrigatório")
+        @Size(max = 80, message = "O e-mail deve ter no máximo 80 caracteres")
         String email,
 
         @Schema(description = "Senha segura (mínimo 8 caracteres)", example = "SenhaForte123")

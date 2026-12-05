@@ -4,11 +4,13 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.isaacggr.goldforge.domain.entity.Bill;
+import com.isaacggr.goldforge.domain.entity.CronEmailDispatch;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.enums.BillRecurrence;
 import com.isaacggr.goldforge.domain.enums.BillStatus;
 import com.isaacggr.goldforge.repository.BillRepository;
+import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +56,9 @@ class BillAlertServiceTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private CronEmailDispatchRepository cronEmailDispatchRepository;
+
     @InjectMocks
     private BillAlertService billAlertService;
 
@@ -86,6 +91,8 @@ class BillAlertServiceTest {
 
         lenient().when(preferenceService.getEntityOrDefault(any()))
                 .thenAnswer(inv -> UserNotificationPreference.defaultFor(inv.getArgument(0)));
+        lenient().when(cronEmailDispatchRepository.existsById(anyString())).thenReturn(false);
+        lenient().when(emailService.sendBillAlertEmailSync(any(), any(), any(), anyInt())).thenReturn(true);
     }
 
     @Test
@@ -111,9 +118,10 @@ class BillAlertServiceTest {
         assertTrue(capturedDates.contains(today));
         assertTrue(capturedDates.contains(today.plusDays(3)));
 
-        verify(emailService, times(1)).sendBillAlertEmail(
+        verify(emailService, times(1)).sendBillAlertEmailSync(
                 eq(user1.getEmail()), eq(user1.getName()), eq(List.of(bill1)), eq(BillAlertService.DEFAULT_DAYS_AHEAD));
-        verify(emailService, never()).sendBillAlertEmail(eq(user2.getEmail()), any(), any(), anyInt());
+        verify(emailService, never()).sendBillAlertEmailSync(eq(user2.getEmail()), any(), any(), anyInt());
+        verify(cronEmailDispatchRepository, times(1)).save(any(CronEmailDispatch.class));
     }
 
     @Test
@@ -145,8 +153,8 @@ class BillAlertServiceTest {
 
             billAlertService.processDailyBillAlerts();
 
-            verify(emailService, never()).sendBillAlertEmail(eq(user1.getEmail()), any(), any(), anyInt());
-            verify(emailService, times(1)).sendBillAlertEmail(
+            verify(emailService, never()).sendBillAlertEmailSync(eq(user1.getEmail()), any(), any(), anyInt());
+            verify(emailService, times(1)).sendBillAlertEmailSync(
                     eq(user2.getEmail()), eq(user2.getName()), eq(List.of(bill2)), eq(BillAlertService.DEFAULT_DAYS_AHEAD));
 
             String logs = appender.list.stream()
@@ -214,8 +222,24 @@ class BillAlertServiceTest {
 
         billAlertService.processDailyBillAlerts();
 
-        verify(emailService, never()).sendBillAlertEmail(any(), any(), any(), anyInt());
+        verify(emailService, never()).sendBillAlertEmailSync(any(), any(), any(), anyInt());
         verify(notificationService).notifyBillDueAlert(user1, dueIn5Days, 5L);
         verify(notificationService).notifyBillDueAlert(user1, overdue, -1L);
+    }
+
+    @Test
+    @DisplayName("Não deve reenviar e-mail de alerta no CRON quando já houver registro de deduplicação do dia")
+    void processDailyBillAlerts_SkipsEmailWhenAlreadyDispatchedToday() {
+        when(userRepository.findByEmailVerifiedTrueAndDeletedFalse()).thenReturn(List.of(user1));
+        when(billRepository.findByUserIdAndStatusAndDueDateInOrderByDueDateAscCreatedAtDesc(
+                eq(user1.getId()), eq(BillStatus.PENDING), anyCollection()))
+                .thenReturn(List.of(bill1));
+        when(cronEmailDispatchRepository.existsById("CRON_BILL_ALERT:" + today + ":" + user1.getId()))
+                .thenReturn(true);
+
+        billAlertService.processDailyBillAlerts();
+
+        verify(emailService, never()).sendBillAlertEmailSync(any(), any(), any(), anyInt());
+        verify(cronEmailDispatchRepository, never()).save(any());
     }
 }

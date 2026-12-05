@@ -80,10 +80,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
             accountEmail = normalizeEmail(request.getParameter("email"));
             if (accountEmail == null && isJsonRequest(request)) {
                 CachedBodyHttpServletRequest wrapped = CachedBodyHttpServletRequest.tryWrap(request, MAX_INSPECTABLE_BODY_BYTES);
-                if (wrapped != null) {
-                    effectiveRequest = wrapped;
-                    accountEmail = extractEmailFromJson(wrapped.getCachedBody());
+                if (wrapped == null) {
+                    response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    ErrorResponse body = new ErrorResponse(
+                            HttpStatus.CONTENT_TOO_LARGE.value(),
+                            "O corpo da requisição excede o limite máximo permitido de 16 KB."
+                    );
+                    response.getWriter().write(objectMapper.writeValueAsString(body));
+                    return;
                 }
+                effectiveRequest = wrapped;
+                accountEmail = extractEmailFromJson(wrapped.getCachedBody());
             }
         }
 
@@ -135,6 +144,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         if (HttpMethod.POST.matches(method) && "/installments".equals(path)) {
             return new RateLimitPolicy("INSTALLMENT_CREATE", properties.getInstallmentCreateMaxRequests(), false, true);
+        }
+
+        if (HttpMethod.GET.matches(method) && "/users/me/export".equals(path)) {
+            return new RateLimitPolicy("USER_DATA_EXPORT", properties.getDataExportMaxRequests(), false, true);
         }
 
         if (!"/auth".equals(path) && !path.startsWith("/auth/")) {

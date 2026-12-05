@@ -1,10 +1,13 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.Bill;
+import com.isaacggr.goldforge.domain.entity.CronEmailDispatch;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.dto.dashboard.DashboardSummaryDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
+import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,25 +28,27 @@ public class MonthlyReportService {
     private final EmailService emailService;
     private final NotificationPreferenceService preferenceService;
     private final NotificationService notificationService;
+    private final CronEmailDispatchRepository cronEmailDispatchRepository;
 
     public MonthlyReportService(
             UserRepository userRepository,
             DashboardService dashboardService,
             EmailService emailService,
             NotificationPreferenceService preferenceService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            CronEmailDispatchRepository cronEmailDispatchRepository
     ) {
         this.userRepository = userRepository;
         this.dashboardService = dashboardService;
         this.emailService = emailService;
         this.preferenceService = preferenceService;
         this.notificationService = notificationService;
+        this.cronEmailDispatchRepository = cronEmailDispatchRepository;
     }
 
     // ==========================================
-    // DISPARO AGENDADO AUTOMATIZADO
-    // Executa no dia 1º de cada mês às 08:00 America/Sao_Paulo
-    // I/O de rede (SMTP) executado fora de transação para blindar o pool HikariCP.
+    // DISPARO AGENDADO AUTOMATIZADO (Dia 1º às 08:00 America/Sao_Paulo)
+    // Envio síncrono controlado na thread do scheduler (fora de @Transactional) com deduplicação persistida.
     // ==========================================
     @Scheduled(cron = "${app.reports.monthly.cron:0 0 8 1 * ?}", zone = "America/Sao_Paulo")
     public void processMonthlyReports() {
@@ -66,8 +71,16 @@ public class MonthlyReportService {
 
                 DashboardSummaryDTO summary = dashboardService.getSummary(user.getId(), startDate, endDate);
                 if (prefs.isMonthlyReportEmailEnabled()) {
-                    emailService.sendMonthlyReportEmail(user.getEmail(), user.getName(), summary, periodName);
-                    totalSent++;
+                    String dedupKey = "CRON_MONTHLY_REPORT:" + periodName + ":" + user.getId();
+                    if (!cronEmailDispatchRepository.existsById(dedupKey)) {
+                        boolean sent = emailService.sendMonthlyReportEmailSync(
+                                user.getEmail(), user.getName(), summary, periodName
+                        );
+                        if (sent) {
+                            cronEmailDispatchRepository.save(new CronEmailDispatch(dedupKey, AppTime.now()));
+                            totalSent++;
+                        }
+                    }
                 }
                 if (prefs.isMonthlyReportInAppEnabled()) {
                     notificationService.notifyMonthlyReportReady(user, periodName, summary.balance());
@@ -91,6 +104,9 @@ public class MonthlyReportService {
                 throw new BusinessException("O mês informado deve estar entre 1 e 12");
             }
             int effectiveYear = (year != null) ? year : LocalDate.now(Bill.DEFAULT_ZONE).getYear();
+            if (effectiveYear < 2000 || effectiveYear > 2100) {
+                throw new BusinessException("O ano informado deve estar entre 2000 e 2100");
+            }
             targetMonth = YearMonth.of(effectiveYear, month);
         } else {
             // Se nenhum período for passado, assume o mês anterior fechado
@@ -106,4 +122,3 @@ public class MonthlyReportService {
         notificationService.notifyMonthlyReportReady(user, periodName, summary.balance());
     }
 }
-

@@ -106,14 +106,15 @@ public class GamificationService {
     }
 
     /**
-     * Retorna a lista de todas as missões ativas e recentes do usuário.
+     * Retorna a lista das missões ativas (diárias de hoje, semanais da semana atual e marcos permanentes).
      */
     @Transactional
     public List<QuestResponseDTO> getQuests(User user) {
         ensureActiveQuests(user);
         evaluateAutomaticQuests(user);
 
-        return questRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
+        List<String> activePeriodKeys = activePeriodKeysFor(LocalDate.now(ZONE_SP));
+        return questRepository.findByUserIdAndPeriodKeyInOrderByCreatedAtDesc(user.getId(), activePeriodKeys)
                 .stream()
                 .map(QuestResponseDTO::fromEntity)
                 .toList();
@@ -149,7 +150,8 @@ public class GamificationService {
     }
 
     /**
-     * Garante que o usuário possua as missões diárias, semanais e marcos iniciais criados.
+     * Garante que o usuário possua as missões diárias, semanais e marcos iniciais criados
+     * em uma única consulta pelos períodos ativos.
      */
     @Transactional
     public void ensureActiveQuests(User user) {
@@ -157,38 +159,43 @@ public class GamificationService {
         String dailyKey = today.toString();
         LocalDateTime endOfDay = today.atTime(LocalTime.MAX);
 
-        int weekNumber = today.get(WeekFields.ISO.weekOfWeekBasedYear());
-        int year = today.get(WeekFields.ISO.weekBasedYear());
-        String weeklyKey = String.format("%d-W%02d", year, weekNumber);
+        String weeklyKey = weeklyKeyFor(today);
         LocalDate endOfCurrentWeek = today.with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));
         LocalDateTime endOfWeek = endOfCurrentWeek.atTime(LocalTime.MAX);
+
+        List<String> activeKeys = List.of(dailyKey, weeklyKey, "LIFETIME");
+        java.util.Set<String> existingKeys = questRepository
+                .findByUserIdAndPeriodKeyInOrderByCreatedAtDesc(user.getId(), activeKeys)
+                .stream()
+                .map(q -> q.getQuestCode() + "|" + q.getPeriodKey())
+                .collect(java.util.stream.Collectors.toSet());
 
         List<UserQuest> toCreate = new ArrayList<>();
 
         // 1. Quests Diárias
-        addQuestIfAbsent(toCreate, user, "FINANCIAL_CHECKIN", QuestCategory.DAILY,
+        addQuestIfAbsent(toCreate, existingKeys, user, "FINANCIAL_CHECKIN", QuestCategory.DAILY,
                 "Check-in de Consciência", "Abra o FinanGame para avaliar seu saldo e próximos vencimentos.",
                 15, 1, dailyKey, endOfDay);
 
-        addQuestIfAbsent(toCreate, user, "NO_SPEND_DAY", QuestCategory.DAILY,
+        addQuestIfAbsent(toCreate, existingKeys, user, "NO_SPEND_DAY", QuestCategory.DAILY,
                 "Escudo de Gasto Zero", "Passe o dia sem despesas registradas e proteja seu dinheiro.",
                 30, 1, dailyKey, endOfDay);
 
         // 2. Quests Semanais
-        addQuestIfAbsent(toCreate, user, "GOAL_SAVINGS", QuestCategory.WEEKLY,
+        addQuestIfAbsent(toCreate, existingKeys, user, "GOAL_SAVINGS", QuestCategory.WEEKLY,
                 "Aporte no Tesouro", "Faça ao menos um aporte em qualquer meta financeira durante a semana.",
                 60, 1, weeklyKey, endOfWeek);
 
-        addQuestIfAbsent(toCreate, user, "BILLS_ON_TIME", QuestCategory.WEEKLY,
+        addQuestIfAbsent(toCreate, existingKeys, user, "BILLS_ON_TIME", QuestCategory.WEEKLY,
                 "Pontualidade Heroica", "Pague uma conta a vencer antes ou no dia do vencimento.",
                 50, 1, weeklyKey, endOfWeek);
 
         // 3. Conquistas Permanentes (LIFETIME)
-        addQuestIfAbsent(toCreate, user, "FIRST_GOAL_COMPLETED", QuestCategory.MILESTONE,
+        addQuestIfAbsent(toCreate, existingKeys, user, "FIRST_GOAL_COMPLETED", QuestCategory.MILESTONE,
                 "Primeira Meta Concluída", "Complete 100% de uma meta financeira e celebre sua conquista!",
                 200, 1, "LIFETIME", null);
 
-        addQuestIfAbsent(toCreate, user, "FIRST_500_SAVED", QuestCategory.MILESTONE,
+        addQuestIfAbsent(toCreate, existingKeys, user, "FIRST_500_SAVED", QuestCategory.MILESTONE,
                 "Guardião dos R$ 500", "Acumule pelo menos R$ 500,00 guardados em suas metas.",
                 150, 1, "LIFETIME", null);
 
@@ -197,8 +204,19 @@ public class GamificationService {
         }
     }
 
+    private List<String> activePeriodKeysFor(LocalDate today) {
+        return List.of(today.toString(), weeklyKeyFor(today), "LIFETIME");
+    }
+
+    private String weeklyKeyFor(LocalDate today) {
+        int weekNumber = today.get(WeekFields.ISO.weekOfWeekBasedYear());
+        int year = today.get(WeekFields.ISO.weekBasedYear());
+        return String.format("%d-W%02d", year, weekNumber);
+    }
+
     private void addQuestIfAbsent(
             List<UserQuest> list,
+            java.util.Set<String> existingKeys,
             User user,
             String code,
             QuestCategory category,
@@ -209,8 +227,7 @@ public class GamificationService {
             String periodKey,
             LocalDateTime expiresAt
     ) {
-        Optional<UserQuest> existing = questRepository.findByUserIdAndQuestCodeAndPeriodKey(user.getId(), code, periodKey);
-        if (existing.isEmpty()) {
+        if (!existingKeys.contains(code + "|" + periodKey)) {
             list.add(new UserQuest(user, code, category, title, desc, xp, target, periodKey, expiresAt));
         }
     }
