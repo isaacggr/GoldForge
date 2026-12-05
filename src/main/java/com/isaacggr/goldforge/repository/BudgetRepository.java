@@ -14,10 +14,75 @@ public interface BudgetRepository extends JpaRepository<Budget, UUID> {
     // 🔍 Buscar por ID e ID do Usuário (Prevenção estrita de IDOR)
     Optional<Budget> findByIdAndUserId(UUID id, UUID userId);
 
-    // 📅 Listar todos os orçamentos do usuário para um determinado mês e ano
+    // 📅 Listar todos os orçamentos concretos do usuário para um determinado mês e ano
     List<Budget> findByUserIdAndMonthAndYear(UUID userId, int month, int year);
 
-    // 🔒 Verificar se já existe orçamento para a mesma categoria no mesmo mês/ano
+    // 🔁 Buscar orçamentos concretos do período + orçamentos recorrentes vigentes iniciados antes do período
+    @Query("""
+            SELECT b FROM Budget b
+            WHERE b.user.id = :userId
+              AND (
+                (b.year = :year AND b.month = :month)
+                OR (
+                  b.recurring = true
+                  AND (b.year * 12 + b.month) < :targetPeriod
+                  AND (
+                    b.recurrenceEndYear IS NULL
+                    OR (b.recurrenceEndYear * 12 + b.recurrenceEndMonth) >= :targetPeriod
+                  )
+                )
+              )
+            """)
+    List<Budget> findActiveCandidatesForPeriod(
+            @Param("userId") UUID userId,
+            @Param("month") int month,
+            @Param("year") int year,
+            @Param("targetPeriod") int targetPeriod
+    );
+
+    // 🔁 Buscar orçamentos vigentes de uma categoria específica para um período (mais recente primeiro)
+    @Query("""
+            SELECT b FROM Budget b
+            WHERE b.user.id = :userId
+              AND b.category = :category
+              AND (
+                (b.year = :year AND b.month = :month)
+                OR (
+                  b.recurring = true
+                  AND (b.year * 12 + b.month) < :targetPeriod
+                  AND (
+                    b.recurrenceEndYear IS NULL
+                    OR (b.recurrenceEndYear * 12 + b.recurrenceEndMonth) >= :targetPeriod
+                  )
+                )
+              )
+            ORDER BY (b.year * 12 + b.month) DESC
+            """)
+    List<Budget> findActiveCandidatesForCategoryAndPeriod(
+            @Param("userId") UUID userId,
+            @Param("category") String category,
+            @Param("month") int month,
+            @Param("year") int year,
+            @Param("targetPeriod") int targetPeriod
+    );
+
+    // 📅 Buscar futuros orçamentos concretos da mesma categoria para limitar fim da recorrência sem sobreposição
+    @Query("""
+            SELECT b FROM Budget b
+            WHERE b.user.id = :userId
+              AND b.category = :category
+              AND (b.year * 12 + b.month) > :afterPeriod
+              AND (:excludeId IS NULL OR b.id <> :excludeId)
+            ORDER BY (b.year * 12 + b.month) ASC
+            """)
+    List<Budget> findFutureBudgetsForCategory(
+            @Param("userId") UUID userId,
+            @Param("category") String category,
+            @Param("afterPeriod") int afterPeriod,
+            @Param("excludeId") UUID excludeId
+    );
+
+    // 🔒 Verificar se já existe orçamento concreto para a mesma categoria no mesmo mês/ano
     boolean existsByUserIdAndCategoryAndMonthAndYear(
             UUID userId,
             String category,

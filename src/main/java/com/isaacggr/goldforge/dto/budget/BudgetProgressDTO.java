@@ -25,6 +25,12 @@ public record BudgetProgressDTO(
         BigDecimal percentageUsed,
 
         @Schema(description = "Indica se o orçamento foi estourado (gasto > teto)", example = "false")
-        boolean exceeded
+        boolean exceeded,
+
+        @Schema(description = "Indica se o orçamento repete automaticamente todos os meses", example = "true")
+        boolean recurring,
+
+        @Schema(description = "Indica se este orçamento foi herdado de um mês anterior por recorrência", example = "false")
+        boolean inherited
 ) {
 }

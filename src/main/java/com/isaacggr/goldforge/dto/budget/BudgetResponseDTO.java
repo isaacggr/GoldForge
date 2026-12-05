@@ -20,7 +20,13 @@ public record BudgetResponseDTO(
         int month,
 
         @Schema(description = "Ano de referência", example = "2026")
-        int year
+        int year,
+
+        @Schema(description = "Indica se o orçamento repete automaticamente todos os meses", example = "true")
+        boolean recurring,
+
+        @Schema(description = "Indica se este orçamento foi herdado de um mês anterior por recorrência", example = "false")
+        boolean inherited
 ) {
     public static BudgetResponseDTO fromEntity(Budget budget) {
         return new BudgetResponseDTO(
@@ -28,7 +34,21 @@ public record BudgetResponseDTO(
                 budget.getCategory(),
                 budget.getAmount(),
                 budget.getMonth(),
-                budget.getYear()
+                budget.getYear(),
+                budget.isRecurring(),
+                false
+        );
+    }
+
+    public static BudgetResponseDTO fromEffective(Budget budget, int targetMonth, int targetYear) {
+        return new BudgetResponseDTO(
+                budget.getId(),
+                budget.getCategory(),
+                budget.getAmount(),
+                targetMonth,
+                targetYear,
+                budget.isRecurring(),
+                budget.isInheritedFor(targetMonth, targetYear)
         );
     }
 }

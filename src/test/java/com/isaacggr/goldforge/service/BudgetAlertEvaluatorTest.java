@@ -16,11 +16,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -56,8 +57,9 @@ class BudgetAlertEvaluatorTest {
     @Test
     @DisplayName("Não deve notificar quando gasto do orçamento estiver abaixo de 80%")
     void evaluateFor_DoesNotNotifyBelowWarningThreshold() {
-        when(budgetRepository.findByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTAÇÃO", 11, 2026))
-                .thenReturn(Optional.of(budget));
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTAÇÃO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(budget));
         when(transactionRepository.sumAmountByTypeAndCategoryAndPeriod(
                 userId, TransactionType.EXPENSE, "ALIMENTAÇÃO",
                 LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
@@ -65,14 +67,15 @@ class BudgetAlertEvaluatorTest {
 
         evaluator.evaluateFor(user, "alimentação", LocalDate.of(2026, 11, 15));
 
-        verify(notificationService, never()).notifyBudgetThreshold(any(), any(), any(), any(), anyBoolean());
+        verify(notificationService, never()).notifyBudgetThreshold(any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean());
     }
 
     @Test
     @DisplayName("Deve notificar alerta preventivo quando consumo atingir entre 80% e 100%")
     void evaluateFor_NotifiesWarningBetween80And100Percent() {
-        when(budgetRepository.findByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTAÇÃO", 11, 2026))
-                .thenReturn(Optional.of(budget));
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTAÇÃO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(budget));
         when(transactionRepository.sumAmountByTypeAndCategoryAndPeriod(
                 userId, TransactionType.EXPENSE, "ALIMENTAÇÃO",
                 LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
@@ -81,14 +84,16 @@ class BudgetAlertEvaluatorTest {
         evaluator.evaluateFor(user, "ALIMENTAÇÃO", LocalDate.of(2026, 11, 15));
 
         verify(notificationService).notifyBudgetThreshold(
-                eq(user), eq(budget), eq(new BigDecimal("850.00")), eq(new BigDecimal("85.00")), eq(false));
+                eq(user), eq(budget), eq(11), eq(2026),
+                eq(new BigDecimal("850.00")), eq(new BigDecimal("85.00")), eq(false));
     }
 
     @Test
     @DisplayName("Deve notificar estouro quando consumo ultrapassar 100% do orçamento")
     void evaluateFor_NotifiesExceededAbove100Percent() {
-        when(budgetRepository.findByUserIdAndCategoryAndMonthAndYear(userId, "ALIMENTAÇÃO", 11, 2026))
-                .thenReturn(Optional.of(budget));
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTAÇÃO", 11, 2026, Budget.toYearMonthValue(2026, 11)))
+                .thenReturn(List.of(budget));
         when(transactionRepository.sumAmountByTypeAndCategoryAndPeriod(
                 userId, TransactionType.EXPENSE, "ALIMENTAÇÃO",
                 LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
@@ -97,6 +102,28 @@ class BudgetAlertEvaluatorTest {
         evaluator.evaluateFor(user, "ALIMENTAÇÃO", LocalDate.of(2026, 11, 15));
 
         verify(notificationService).notifyBudgetThreshold(
-                eq(user), eq(budget), eq(new BigDecimal("1200.00")), eq(new BigDecimal("120.00")), eq(true));
+                eq(user), eq(budget), eq(11), eq(2026),
+                eq(new BigDecimal("1200.00")), eq(new BigDecimal("120.00")), eq(true));
+    }
+
+    @Test
+    @DisplayName("Deve avaliar despesas e notificar usando o mês da transação para orçamento recorrente herdado")
+    void evaluateFor_UsesTransactionMonthForInheritedRecurringBudget() {
+        Budget recurringBudget = new Budget(user, "ALIMENTAÇÃO", new BigDecimal("1000.00"), 10, 2026, true);
+        ReflectionTestUtils.setField(recurringBudget, "id", UUID.randomUUID());
+
+        when(budgetRepository.findActiveCandidatesForCategoryAndPeriod(
+                userId, "ALIMENTAÇÃO", 12, 2026, Budget.toYearMonthValue(2026, 12)))
+                .thenReturn(List.of(recurringBudget));
+        when(transactionRepository.sumAmountByTypeAndCategoryAndPeriod(
+                userId, TransactionType.EXPENSE, "ALIMENTAÇÃO",
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)))
+                .thenReturn(new BigDecimal("900.00"));
+
+        evaluator.evaluateFor(user, "ALIMENTAÇÃO", LocalDate.of(2026, 12, 10));
+
+        verify(notificationService).notifyBudgetThreshold(
+                eq(user), eq(recurringBudget), eq(12), eq(2026),
+                eq(new BigDecimal("900.00")), eq(new BigDecimal("90.00")), eq(false));
     }
 }

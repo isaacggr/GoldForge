@@ -10,7 +10,12 @@ import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.BillRecurrence;
 import com.isaacggr.goldforge.domain.enums.TokenType;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
+import com.isaacggr.goldforge.dto.budget.BudgetCreateDTO;
+import com.isaacggr.goldforge.dto.budget.BudgetProgressDTO;
+import com.isaacggr.goldforge.dto.budget.BudgetResponseDTO;
+import com.isaacggr.goldforge.dto.budget.BudgetUpdateDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
+import com.isaacggr.goldforge.service.BudgetService;
 import com.isaacggr.goldforge.service.VerificationTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * @EntityGraph fora de transação, persistência REQUIRES_NEW e locking otimista (@Version).
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:goldforge_jpa_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:goldforge_jpa_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=MONTH,YEAR;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.open-in-view=false",
@@ -65,6 +70,12 @@ class JpaPersistenceIntegrationTest {
     private VerificationTokenService verificationTokenService;
 
     @Autowired
+    private BudgetRepository budgetRepository;
+
+    @Autowired
+    private BudgetService budgetService;
+
+    @Autowired
     private TransactionTemplate transactionTemplate;
 
     @MockitoBean
@@ -80,6 +91,7 @@ class JpaPersistenceIntegrationTest {
         verificationTokenRepository.deleteAll();
         billRepository.deleteAll();
         installmentGroupRepository.deleteAll();
+        budgetRepository.deleteAll();
         transactionRepository.deleteAll();
         goalRepository.deleteAll();
         userRepository.deleteAll();
@@ -182,5 +194,51 @@ class JpaPersistenceIntegrationTest {
         assertNotNull(lockedPrimaries);
         assertEquals(1, lockedPrimaries.size());
         assertEquals("Meta A", lockedPrimaries.getFirst().getTitle());
+    }
+
+    @Test
+    @DisplayName("Deve replicar, dividir na edição e encerrar orçamento recorrente preservando histórico em banco JPA real")
+    void recurringBudgetLifecycle_WorksEndToEndOnRealJpa() {
+        // 1. Cria recorrente em Out/2026 com R$ 800
+        BudgetResponseDTO created = budgetService.create(
+                user.getId(), user, new BudgetCreateDTO("ALIMENTACAO", new BigDecimal("800.00"), 10, 2026, true)
+        );
+        assertTrue(created.recurring());
+        assertFalse(created.inherited());
+
+        // 2. Não aparece em Set/2026 (antes do início), aparece concreto em Out/2026 e herdado em Nov/2026
+        assertTrue(budgetService.getProgress(user.getId(), 9, 2026).isEmpty());
+
+        List<BudgetProgressDTO> oct = budgetService.getProgress(user.getId(), 10, 2026);
+        assertEquals(1, oct.size());
+        assertFalse(oct.getFirst().inherited());
+        assertEquals(0, new BigDecimal("800.00").compareTo(oct.getFirst().budgetAmount()));
+
+        List<BudgetProgressDTO> nov = budgetService.getProgress(user.getId(), 11, 2026);
+        assertEquals(1, nov.size());
+        assertTrue(nov.getFirst().inherited());
+        assertTrue(nov.getFirst().recurring());
+        assertEquals(0, new BigDecimal("800.00").compareTo(nov.getFirst().budgetAmount()));
+
+        // 3. Edita em Dez/2026 para R$ 1.000 mantendo recorrência -> preserva Out/Nov em R$ 800 e aplica R$ 1.000 em Dez/Jan
+        BudgetResponseDTO updatedDec = budgetService.update(
+                created.id(), user.getId(), new BudgetUpdateDTO("ALIMENTACAO", new BigDecimal("1000.00"), 12, 2026, true)
+        );
+        assertNotEquals(created.id(), updatedDec.id());
+
+        assertEquals(0, new BigDecimal("800.00").compareTo(budgetService.getProgress(user.getId(), 10, 2026).getFirst().budgetAmount()));
+        assertEquals(0, new BigDecimal("800.00").compareTo(budgetService.getProgress(user.getId(), 11, 2026).getFirst().budgetAmount()));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(budgetService.getProgress(user.getId(), 12, 2026).getFirst().budgetAmount()));
+
+        List<BudgetProgressDTO> jan = budgetService.getProgress(user.getId(), 1, 2027);
+        assertEquals(1, jan.size());
+        assertTrue(jan.getFirst().inherited());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(jan.getFirst().budgetAmount()));
+
+        // 4. Encerra recorrência a partir de Jan/2027 -> Dez/2026 preservado, Jan/Fev/2027 vazios
+        budgetService.delete(updatedDec.id(), user.getId(), 1, 2027);
+        assertEquals(1, budgetService.getProgress(user.getId(), 12, 2026).size());
+        assertTrue(budgetService.getProgress(user.getId(), 1, 2027).isEmpty());
+        assertTrue(budgetService.getProgress(user.getId(), 2, 2027).isEmpty());
     }
 }
