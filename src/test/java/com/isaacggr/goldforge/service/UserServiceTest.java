@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
@@ -68,7 +69,7 @@ class UserServiceTest {
         when(passwordEncoder.encode(dto.password())).thenReturn("encodedPassword123");
         when(userRepository.save(any(User.class))).thenReturn(sampleUser);
         when(verificationTokenService.createEmailVerificationToken(any(User.class)))
-                .thenReturn(new VerificationToken(sampleUser, "token-123", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(24)));
+                .thenReturn(new VerificationToken(sampleUser, "token-123", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(24)));
 
         UserResponseDTO response = userService.create(dto);
 
@@ -135,9 +136,9 @@ class UserServiceTest {
     void purgeExpiredDeletedUsers_DeletesAccountsOlderThan30Days() {
         when(userRepository.deleteDeletedUsersBefore(any(LocalDateTime.class))).thenReturn(2);
 
-        LocalDateTime beforeCall = LocalDateTime.now();
+        LocalDateTime beforeCall = AppTime.now();
         int purged = userService.purgeExpiredDeletedUsers();
-        LocalDateTime afterCall = LocalDateTime.now();
+        LocalDateTime afterCall = AppTime.now();
 
         ArgumentCaptor<LocalDateTime> cutoffCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
         verify(userRepository).deleteDeletedUsersBefore(cutoffCaptor.capture());

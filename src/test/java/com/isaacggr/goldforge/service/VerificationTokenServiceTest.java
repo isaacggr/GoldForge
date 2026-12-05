@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
@@ -49,7 +50,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve gerar token de ativação de e-mail e invalidar pendentes anteriores")
     void createEmailVerificationToken_Success() {
-        VerificationToken oldToken = new VerificationToken(sampleUser, "old-token", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(12));
+        VerificationToken oldToken = new VerificationToken(sampleUser, "old-token", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(12));
         assertFalse(oldToken.isUsed());
 
         when(verificationTokenRepository.findByUserIdAndTypeAndUsedFalse(userId, TokenType.EMAIL_VERIFICATION))
@@ -71,7 +72,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve validar token ativo com sucesso e marcá-lo como utilizado")
     void validateToken_Success() {
-        VerificationToken token = new VerificationToken(sampleUser, "valid-token", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
+        VerificationToken token = new VerificationToken(sampleUser, "valid-token", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(1));
 
         when(verificationTokenRepository.findByTokenAndTypeAndUsedFalse("valid-token", TokenType.EMAIL_VERIFICATION))
                 .thenReturn(Optional.of(token));
@@ -102,7 +103,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve lançar BusinessException quando o token estiver expirado")
     void validateToken_ThrowsBusinessException_WhenTokenExpired() {
-        VerificationToken expiredToken = new VerificationToken(sampleUser, "expired-token", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().minusMinutes(5));
+        VerificationToken expiredToken = new VerificationToken(sampleUser, "expired-token", TokenType.EMAIL_VERIFICATION, AppTime.now().minusMinutes(5));
 
         when(verificationTokenRepository.findByTokenAndTypeAndUsedFalse("expired-token", TokenType.EMAIL_VERIFICATION))
                 .thenReturn(Optional.of(expiredToken));
@@ -120,7 +121,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve validar código de 6 dígitos com e-mail com sucesso")
     void validateTokenWithEmail_Success() {
-        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
+        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(1));
 
         when(verificationTokenRepository.findByUserEmailAndTypeAndUsedFalse("isaac@example.com", TokenType.EMAIL_VERIFICATION))
                 .thenReturn(Optional.of(token));
@@ -138,7 +139,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve falhar com código incorreto e decrementar tentativas restantes")
     void validateTokenWithEmail_IncorrectCode_IncrementsAttempts() {
-        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
+        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(1));
 
         when(verificationTokenRepository.findByUserEmailAndTypeAndUsedFalse("isaac@example.com", TokenType.EMAIL_VERIFICATION))
                 .thenReturn(Optional.of(token));
@@ -159,7 +160,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve bloquear e invalidar token ao atingir o limite de 5 tentativas")
     void validateTokenWithEmail_LocksAndInvalidatesToken_WhenMaxAttemptsReached() {
-        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
+        VerificationToken token = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(1));
         ReflectionTestUtils.setField(token, "attempts", 4);
 
         when(verificationTokenRepository.findByUserEmailAndTypeAndUsedFalse("isaac@example.com", TokenType.EMAIL_VERIFICATION))
@@ -181,7 +182,7 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve falhar ao validar token expirado com email")
     void validateTokenWithEmail_ThrowsBusinessException_WhenExpired() {
-        VerificationToken expiredToken = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().minusMinutes(5));
+        VerificationToken expiredToken = new VerificationToken(sampleUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().minusMinutes(5));
 
         when(verificationTokenRepository.findByUserEmailAndTypeAndUsedFalse("isaac@example.com", TokenType.EMAIL_VERIFICATION))
                 .thenReturn(Optional.of(expiredToken));
@@ -231,8 +232,8 @@ class VerificationTokenServiceTest {
     @Test
     @DisplayName("Deve invalidar todos os tokens pendentes (ativação e reset) de um usuário")
     void invalidateAllPendingTokens_InvalidatesBothTypes() {
-        VerificationToken emailToken = new VerificationToken(sampleUser, "111111", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(1));
-        VerificationToken resetToken = new VerificationToken(sampleUser, "222222", TokenType.PASSWORD_RESET, LocalDateTime.now().plusMinutes(20));
+        VerificationToken emailToken = new VerificationToken(sampleUser, "111111", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(1));
+        VerificationToken resetToken = new VerificationToken(sampleUser, "222222", TokenType.PASSWORD_RESET, AppTime.now().plusMinutes(20));
 
         when(verificationTokenRepository.findByUserIdAndTypeAndUsedFalse(userId, TokenType.EMAIL_VERIFICATION))
                 .thenReturn(List.of(emailToken));

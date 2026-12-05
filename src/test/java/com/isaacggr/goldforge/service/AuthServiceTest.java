@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
@@ -23,7 +24,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -157,7 +157,7 @@ class AuthServiceTest {
         User pendingUser = new User("Ativacao", "ativacao@example.com", "encodedPassword123");
         assertFalse(pendingUser.isEmailVerified());
 
-        VerificationToken token = new VerificationToken(pendingUser, "123456", TokenType.EMAIL_VERIFICATION, LocalDateTime.now().plusHours(24));
+        VerificationToken token = new VerificationToken(pendingUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(24));
         VerifyEmailRequestDTO dto = new VerifyEmailRequestDTO("ativacao@example.com", "123456");
 
         when(verificationTokenService.validateTokenWithEmail("ativacao@example.com", "123456", TokenType.EMAIL_VERIFICATION)).thenReturn(token);
@@ -220,7 +220,7 @@ class AuthServiceTest {
         assertTrue(sampleUser.isDeleted());
         assertNotNull(sampleUser.getDeletedAt());
 
-        ReflectionTestUtils.setField(sampleUser, "deletedAt", LocalDateTime.now().minusDays(31));
+        ReflectionTestUtils.setField(sampleUser, "deletedAt", AppTime.now().minusDays(31));
         LoginRequestDTO expiredWindow = new LoginRequestDTO("isaac@example.com", "plainPassword123");
         when(passwordEncoder.matches("plainPassword123", sampleUser.getPasswordHash())).thenReturn(true);
 
@@ -236,7 +236,7 @@ class AuthServiceTest {
     @DisplayName("Deve gerar código e enviar e-mail de recuperação quando o e-mail existir")
     void forgotPassword_Success_WhenUserExists() {
         ForgotPasswordRequestDTO dto = new ForgotPasswordRequestDTO("isaac@example.com");
-        VerificationToken token = new VerificationToken(sampleUser, "654321", TokenType.PASSWORD_RESET, LocalDateTime.now().plusMinutes(30));
+        VerificationToken token = new VerificationToken(sampleUser, "654321", TokenType.PASSWORD_RESET, AppTime.now().plusMinutes(30));
 
         when(userRepository.findByEmail(dto.email())).thenReturn(Optional.of(sampleUser));
         when(verificationTokenService.createPasswordResetToken(sampleUser)).thenReturn(token);
@@ -264,7 +264,7 @@ class AuthServiceTest {
     @DisplayName("Deve redefinir senha com sucesso quando código e e-mail forem válidos")
     void resetPassword_Success() {
         ResetPasswordRequestDTO dto = new ResetPasswordRequestDTO("isaac@example.com", "654321", "NovaSenhaForte123!");
-        VerificationToken token = new VerificationToken(sampleUser, "654321", TokenType.PASSWORD_RESET, LocalDateTime.now().plusMinutes(30));
+        VerificationToken token = new VerificationToken(sampleUser, "654321", TokenType.PASSWORD_RESET, AppTime.now().plusMinutes(30));
 
         when(verificationTokenService.validateTokenWithEmail("isaac@example.com", "654321", TokenType.PASSWORD_RESET)).thenReturn(token);
         when(passwordEncoder.encode("NovaSenhaForte123!")).thenReturn("newBcryptHash123");
