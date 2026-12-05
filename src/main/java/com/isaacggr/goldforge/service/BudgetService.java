@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.Budget;
 import com.isaacggr.goldforge.domain.entity.Transaction;
 import com.isaacggr.goldforge.domain.entity.User;
@@ -78,8 +79,9 @@ public class BudgetService {
     // ==========================================
     @Transactional(readOnly = true)
     public List<BudgetResponseDTO> listByPeriod(UUID userId, Integer month, Integer year) {
-        int effectiveMonth = (month != null) ? month : LocalDate.now().getMonthValue();
-        int effectiveYear = (year != null) ? year : LocalDate.now().getYear();
+        LocalDate today = AppTime.today();
+        int effectiveMonth = (month != null) ? month : today.getMonthValue();
+        int effectiveYear = (year != null) ? year : today.getYear();
 
         return budgetRepository.findByUserIdAndMonthAndYear(userId, effectiveMonth, effectiveYear)
                 .stream()
@@ -92,8 +94,9 @@ public class BudgetService {
     // ==========================================
     @Transactional(readOnly = true)
     public List<BudgetProgressDTO> getProgress(UUID userId, Integer month, Integer year) {
-        int effectiveMonth = (month != null) ? month : LocalDate.now().getMonthValue();
-        int effectiveYear = (year != null) ? year : LocalDate.now().getYear();
+        LocalDate today = AppTime.today();
+        int effectiveMonth = (month != null) ? month : today.getMonthValue();
+        int effectiveYear = (year != null) ? year : today.getYear();
 
         LocalDate startDate = LocalDate.of(effectiveYear, effectiveMonth, 1);
         LocalDate endDate = startDate.with(TemporalAdjusters.lastDayOfMonth());

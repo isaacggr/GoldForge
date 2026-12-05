@@ -132,7 +132,8 @@ public class BillService {
             throw new NotFoundException("Usuário não encontrado");
         }
 
-        Bill bill = findOwnedBill(billId, user.getId());
+        Bill bill = billRepository.findByIdAndUserIdForUpdate(billId, user.getId())
+                .orElseThrow(() -> new NotFoundException("Conta a pagar não encontrada"));
         if (bill.isPaid()) {
             throw new ConflictException("Esta conta já foi marcada como paga");
         }

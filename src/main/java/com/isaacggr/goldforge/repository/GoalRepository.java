@@ -1,7 +1,9 @@
 package com.isaacggr.goldforge.repository;
 
 import com.isaacggr.goldforge.domain.entity.Goal;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,10 @@ public interface GoalRepository extends JpaRepository<Goal, UUID> {
     List<Goal> findByUserIdOrderByPrimaryDescCreatedAtDesc(UUID userId);
 
     Optional<Goal> findByUserIdAndPrimaryTrue(UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT g FROM Goal g WHERE g.user.id = :userId AND g.primary = true")
+    List<Goal> findAllPrimaryByUserIdForUpdate(@Param("userId") UUID userId);
 
     Optional<Goal> findFirstByUserIdAndIdNotOrderByCreatedAtDesc(UUID userId, UUID excludedGoalId);
 

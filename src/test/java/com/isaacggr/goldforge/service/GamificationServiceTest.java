@@ -88,7 +88,7 @@ class GamificationServiceTest {
     @Test
     @DisplayName("Deve realizar check-in diário concedendo XP e incrementando streak")
     void shouldPerformDailyCheckinSuccessfully() {
-        when(gameProfileRepository.findByUserId(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
+        when(gameProfileRepository.findByUserIdForUpdate(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
         when(gameProfileRepository.save(any(UserGameProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ClaimQuestResponseDTO response = gamificationService.performDailyCheckin(sampleUser);
@@ -107,7 +107,7 @@ class GamificationServiceTest {
         sampleProfile.recordCheckin(today);
         sampleProfile.addXp(15);
 
-        when(gameProfileRepository.findByUserId(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
+        when(gameProfileRepository.findByUserIdForUpdate(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
 
         ClaimQuestResponseDTO response = gamificationService.performDailyCheckin(sampleUser);
 
@@ -135,8 +135,8 @@ class GamificationServiceTest {
         ReflectionTestUtils.setField(quest, "id", questId);
         quest.incrementProgress(1); // conclui a quest -> COMPLETED
 
-        when(questRepository.findByIdAndUserId(questId, sampleUser.getId())).thenReturn(Optional.of(quest));
-        when(gameProfileRepository.findByUserId(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
+        when(questRepository.findByIdAndUserIdForUpdate(questId, sampleUser.getId())).thenReturn(Optional.of(quest));
+        when(gameProfileRepository.findByUserIdForUpdate(sampleUser.getId())).thenReturn(Optional.of(sampleProfile));
         when(questRepository.save(any(UserQuest.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(gameProfileRepository.save(any(UserGameProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -166,7 +166,7 @@ class GamificationServiceTest {
         );
         ReflectionTestUtils.setField(quest, "id", questId);
 
-        when(questRepository.findByIdAndUserId(questId, sampleUser.getId())).thenReturn(Optional.of(quest));
+        when(questRepository.findByIdAndUserIdForUpdate(questId, sampleUser.getId())).thenReturn(Optional.of(quest));
 
         assertThrows(BusinessException.class, () -> gamificationService.claimQuest(sampleUser, questId));
     }
@@ -175,7 +175,7 @@ class GamificationServiceTest {
     @DisplayName("Deve lançar NotFoundException ao tentar resgatar missão inexistente ou de outro usuário (Zero IDOR)")
     void shouldThrowExceptionWhenQuestNotFoundOrDifferentUser() {
         UUID questId = UUID.randomUUID();
-        when(questRepository.findByIdAndUserId(questId, sampleUser.getId())).thenReturn(Optional.empty());
+        when(questRepository.findByIdAndUserIdForUpdate(questId, sampleUser.getId())).thenReturn(Optional.empty());
 
         assertThrows(NotFoundException.class, () -> gamificationService.claimQuest(sampleUser, questId));
     }

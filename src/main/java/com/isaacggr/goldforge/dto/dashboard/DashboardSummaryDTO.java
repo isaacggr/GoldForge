@@ -19,7 +19,10 @@ public record DashboardSummaryDTO(
         @Schema(description = "Soma total de despesas do período", example = "2150.50")
         BigDecimal totalExpense,
 
-        @Schema(description = "Saldo líquido do período (receitas - despesas)", example = "2849.50")
+        @Schema(description = "Soma total de aportes em metas (SAVINGS) do período", example = "500.00")
+        BigDecimal totalSavings,
+
+        @Schema(description = "Saldo disponível do período (receitas - despesas - aportes em metas)", example = "2349.50")
         BigDecimal balance,
 
         @Schema(description = "Detalhamento de gastos agrupados por categoria")
@@ -39,7 +42,17 @@ public record DashboardSummaryDTO(
             BigDecimal balance,
             List<CategoryExpenseDTO> expensesByCategory
     ) {
-        this(startDate, endDate, totalIncome, totalExpense, balance, expensesByCategory, null, null);
+        this(
+                startDate,
+                endDate,
+                totalIncome,
+                totalExpense,
+                BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_EVEN),
+                balance,
+                expensesByCategory,
+                null,
+                null
+        );
     }
 
     @Schema(name = "DashboardPreviousPeriod", description = "Totais consolidados do período anterior equivalente")
@@ -56,9 +69,28 @@ public record DashboardSummaryDTO(
             @Schema(description = "Soma total de despesas do período anterior", example = "2000.00")
             BigDecimal totalExpense,
 
-            @Schema(description = "Saldo líquido do período anterior", example = "2500.00")
+            @Schema(description = "Soma total de aportes em metas (SAVINGS) do período anterior", example = "300.00")
+            BigDecimal totalSavings,
+
+            @Schema(description = "Saldo disponível do período anterior", example = "2200.00")
             BigDecimal balance
     ) {
+        public PreviousPeriod(
+                LocalDate startDate,
+                LocalDate endDate,
+                BigDecimal totalIncome,
+                BigDecimal totalExpense,
+                BigDecimal balance
+        ) {
+            this(
+                    startDate,
+                    endDate,
+                    totalIncome,
+                    totalExpense,
+                    BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_EVEN),
+                    balance
+            );
+        }
     }
 
     @Schema(name = "DashboardVariation", description = "Variações percentuais e absolutas em relação ao período anterior")

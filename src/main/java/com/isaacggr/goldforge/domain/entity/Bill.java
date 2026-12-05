@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.enums.BillRecurrence;
 import com.isaacggr.goldforge.domain.enums.BillStatus;
 import jakarta.persistence.*;
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -24,12 +26,16 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Bill {
 
-    public static final ZoneId DEFAULT_ZONE = ZoneId.of("America/Sao_Paulo");
+    public static final ZoneId DEFAULT_ZONE = AppTime.SAO_PAULO;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(nullable = false, updatable = false)
     private UUID id;
+
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
@@ -53,6 +59,12 @@ public class Bill {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private BillRecurrence recurrence = BillRecurrence.ONCE;
+
+    /**
+     * Dia âncora do vencimento recorrente (1..31), preservando contas do dia 31 após meses curtos (ex.: fevereiro).
+     */
+    @Column(name = "recurrence_day")
+    private Integer recurrenceDay;
 
     // Persistido apenas como PENDING ou PAID; OVERDUE é derivado em tempo real comparando dueDate com hoje.
     @Enumerated(EnumType.STRING)
@@ -97,9 +109,10 @@ public class Bill {
         this.amount = normalizePositiveAmount(amount);
         this.dueDate = requireDueDate(dueDate);
         this.recurrence = (recurrence != null) ? recurrence : BillRecurrence.ONCE;
+        this.recurrenceDay = (this.recurrence != BillRecurrence.ONCE) ? this.dueDate.getDayOfMonth() : null;
         this.status = BillStatus.PENDING;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public Bill(
@@ -147,6 +160,7 @@ public class Bill {
         this.amount = normalizePositiveAmount(amount);
         this.dueDate = requireDueDate(dueDate);
         this.recurrence = (recurrence != null) ? recurrence : BillRecurrence.ONCE;
+        this.recurrenceDay = (this.recurrence != BillRecurrence.ONCE) ? this.dueDate.getDayOfMonth() : null;
     }
 
     public void markAsPaid(LocalDate paidDate, UUID paidTransactionId) {
@@ -184,23 +198,42 @@ public class Bill {
     }
 
     public Optional<LocalDate> nextDueDate() {
+        int anchorDay = resolveAnchorDay();
         return switch (this.recurrence) {
-            case MONTHLY -> Optional.of(this.dueDate.plusMonths(1));
-            case YEARLY -> Optional.of(this.dueDate.plusYears(1));
+            case MONTHLY -> {
+                YearMonth nextMonth = YearMonth.from(this.dueDate).plusMonths(1);
+                yield Optional.of(nextMonth.atDay(Math.min(anchorDay, nextMonth.lengthOfMonth())));
+            }
+            case YEARLY -> {
+                YearMonth nextYearMonth = YearMonth.from(this.dueDate).plusYears(1);
+                yield Optional.of(nextYearMonth.atDay(Math.min(anchorDay, nextYearMonth.lengthOfMonth())));
+            }
             case ONCE -> Optional.empty();
         };
     }
 
     public Optional<Bill> createNextRecurringBill() {
-        return nextDueDate().map(nextDate -> new Bill(
-                this.user,
-                this.title,
-                this.description,
-                this.category,
-                this.amount,
-                nextDate,
-                this.recurrence
-        ));
+        int anchorDay = resolveAnchorDay();
+        return nextDueDate().map(nextDate -> {
+            Bill next = new Bill(
+                    this.user,
+                    this.title,
+                    this.description,
+                    this.category,
+                    this.amount,
+                    nextDate,
+                    this.recurrence
+            );
+            next.recurrenceDay = anchorDay;
+            return next;
+        });
+    }
+
+    private int resolveAnchorDay() {
+        if (this.recurrenceDay != null && this.recurrenceDay >= 1 && this.recurrenceDay <= 31) {
+            return this.recurrenceDay;
+        }
+        return this.dueDate.getDayOfMonth();
     }
 
     private static String normalizeRequiredTitle(String title) {

@@ -34,11 +34,32 @@ public record DashboardTimeseriesDTO(
             @Schema(description = "Despesas do bucket", example = "420.50")
             BigDecimal expense,
 
-            @Schema(description = "Saldo líquido do bucket (receitas - despesas)", example = "2079.50")
+            @Schema(description = "Aportes em metas (SAVINGS) do bucket", example = "300.00")
+            BigDecimal savings,
+
+            @Schema(description = "Saldo disponível do bucket (receitas - despesas - aportes em metas)", example = "1779.50")
             BigDecimal balance,
 
-            @Schema(description = "Saldo acumulado dentro do intervalo selecionado até este ponto", example = "2079.50")
+            @Schema(description = "Saldo acumulado dentro do intervalo selecionado até este ponto", example = "1779.50")
             BigDecimal cumulativeBalance
     ) {
+        public Point(
+                String period,
+                LocalDate date,
+                BigDecimal income,
+                BigDecimal expense,
+                BigDecimal balance,
+                BigDecimal cumulativeBalance
+        ) {
+            this(
+                    period,
+                    date,
+                    income,
+                    expense,
+                    BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_EVEN),
+                    balance,
+                    cumulativeBalance
+            );
+        }
     }
 }

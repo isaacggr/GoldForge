@@ -106,7 +106,7 @@ class GoalServiceTest {
         Goal oldPrimary = new Goal(sampleUser, "Viagem", null, new BigDecimal("2000.00"), null, true);
         ReflectionTestUtils.setField(oldPrimary, "id", UUID.randomUUID());
 
-        when(goalRepository.findByUserIdAndPrimaryTrue(userId)).thenReturn(Optional.of(oldPrimary));
+        when(goalRepository.findAllPrimaryByUserIdForUpdate(userId)).thenReturn(List.of(oldPrimary));
         when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> {
             Goal g = inv.getArgument(0);
             if (g.getId() == null) {
@@ -165,7 +165,7 @@ class GoalServiceTest {
         assertFalse(response.primary());
         assertEquals(new BigDecimal("0.00"), response.currentAmount());
         assertEquals(new BigDecimal("0.00"), response.percentage());
-        verify(goalRepository, never()).findByUserIdAndPrimaryTrue(any());
+        verify(goalRepository, never()).findAllPrimaryByUserIdForUpdate(any());
         verify(goalContributionRepository, never()).save(any());
     }
 
@@ -207,7 +207,7 @@ class GoalServiceTest {
         ReflectionTestUtils.setField(secondaryGoal, "id", secondaryId);
 
         when(goalRepository.findByIdAndUserId(secondaryId, userId)).thenReturn(Optional.of(secondaryGoal));
-        when(goalRepository.findByUserIdAndPrimaryTrue(userId)).thenReturn(Optional.of(sampleGoal));
+        when(goalRepository.findAllPrimaryByUserIdForUpdate(userId)).thenReturn(List.of(sampleGoal));
         when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
 
         GoalResponseDTO promoted = goalService.setAsPrimary(secondaryId, userId);
@@ -233,7 +233,7 @@ class GoalServiceTest {
         ReflectionTestUtils.setField(targetGoal, "id", targetId);
 
         when(goalRepository.findByIdAndUserId(targetId, userId)).thenReturn(Optional.of(targetGoal));
-        when(goalRepository.findByUserIdAndPrimaryTrue(userId)).thenReturn(Optional.of(sampleGoal));
+        when(goalRepository.findAllPrimaryByUserIdForUpdate(userId)).thenReturn(List.of(sampleGoal));
         when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
 
         GoalUpdateDTO dto = new GoalUpdateDTO(

@@ -182,7 +182,7 @@ class BillServiceTest {
         );
         ReflectionTestUtils.setField(generatedTx, "id", txId);
 
-        when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(pendingBill));
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(pendingBill));
         when(transactionService.create(
                 sampleUser,
                 new BigDecimal("950.00"),
@@ -237,7 +237,7 @@ class BillServiceTest {
         );
         ReflectionTestUtils.setField(generatedTx, "id", txId);
 
-        when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(installmentBill));
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(installmentBill));
         when(transactionService.create(
                 sampleUser,
                 new BigDecimal("300.00"),
@@ -273,7 +273,7 @@ class BillServiceTest {
         );
         ReflectionTestUtils.setField(pendingBill, "id", billId);
 
-        when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(pendingBill));
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(pendingBill));
         when(billRepository.save(any(Bill.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         LocalDate customDate = today.minusDays(1);
@@ -302,7 +302,7 @@ class BillServiceTest {
         ReflectionTestUtils.setField(monthlyBill, "id", billId);
 
         UUID nextBillId = UUID.randomUUID();
-        when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(monthlyBill));
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(monthlyBill));
         when(billRepository.save(any(Bill.class))).thenAnswer(invocation -> {
             Bill saved = invocation.getArgument(0);
             if (saved.getId() == null) {
@@ -331,11 +331,39 @@ class BillServiceTest {
         ReflectionTestUtils.setField(paidBill, "id", billId);
         paidBill.markAsPaid(today, null);
 
-        when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(paidBill));
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(paidBill));
 
         assertThrows(ConflictException.class, () -> billService.pay(billId, sampleUser, null));
         verifyNoInteractions(transactionService);
         verify(billRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Deve preservar dia âncora 31 em contas mensais recorrentes após fevereiro e meses de 30 dias")
+    void recurringBill_PreservesAnchorDay31AcrossShortMonths() {
+        Bill janBill = new Bill(
+                sampleUser,
+                "Aluguel",
+                null,
+                "MORADIA",
+                new BigDecimal("1800.00"),
+                LocalDate.of(2026, 1, 31),
+                BillRecurrence.MONTHLY
+        );
+
+        Bill febBill = janBill.createNextRecurringBill().orElseThrow();
+        assertEquals(LocalDate.of(2026, 2, 28), febBill.getDueDate());
+        assertEquals(31, febBill.getRecurrenceDay());
+
+        Bill marBill = febBill.createNextRecurringBill().orElseThrow();
+        assertEquals(LocalDate.of(2026, 3, 31), marBill.getDueDate());
+        assertEquals(31, marBill.getRecurrenceDay());
+
+        Bill aprBill = marBill.createNextRecurringBill().orElseThrow();
+        assertEquals(LocalDate.of(2026, 4, 30), aprBill.getDueDate());
+
+        Bill mayBill = aprBill.createNextRecurringBill().orElseThrow();
+        assertEquals(LocalDate.of(2026, 5, 31), mayBill.getDueDate());
     }
 
     @Test

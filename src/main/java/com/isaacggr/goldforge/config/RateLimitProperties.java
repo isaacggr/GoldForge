@@ -16,6 +16,8 @@ public class RateLimitProperties {
     private int loginMaxRequests = 10;
     private int verificationMaxRequests = 10;
     private int emailDispatchMaxRequests = 5;
+    private int reportEmailMaxRequests = 5;
+    private int installmentCreateMaxRequests = 15;
 
     public boolean isEnabled() {
         return enabled;
@@ -71,5 +73,21 @@ public class RateLimitProperties {
 
     public void setEmailDispatchMaxRequests(int emailDispatchMaxRequests) {
         this.emailDispatchMaxRequests = Math.max(1, emailDispatchMaxRequests);
+    }
+
+    public int getReportEmailMaxRequests() {
+        return reportEmailMaxRequests;
+    }
+
+    public void setReportEmailMaxRequests(int reportEmailMaxRequests) {
+        this.reportEmailMaxRequests = Math.max(1, reportEmailMaxRequests);
+    }
+
+    public int getInstallmentCreateMaxRequests() {
+        return installmentCreateMaxRequests;
+    }
+
+    public void setInstallmentCreateMaxRequests(int installmentCreateMaxRequests) {
+        this.installmentCreateMaxRequests = Math.max(1, installmentCreateMaxRequests);
     }
 }

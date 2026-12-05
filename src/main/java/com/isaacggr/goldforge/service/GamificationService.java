@@ -47,6 +47,11 @@ public class GamificationService {
                 .orElseGet(() -> gameProfileRepository.save(new UserGameProfile(user)));
     }
 
+    private UserGameProfile getOrCreateProfileForUpdate(User user) {
+        return gameProfileRepository.findByUserIdForUpdate(user.getId())
+                .orElseGet(() -> gameProfileRepository.save(new UserGameProfile(user)));
+    }
+
     @Transactional
     public GameProfileResponseDTO getProfile(User user) {
         UserGameProfile profile = getOrCreateProfile(user);
@@ -60,7 +65,7 @@ public class GamificationService {
      */
     @Transactional
     public ClaimQuestResponseDTO performDailyCheckin(User user) {
-        UserGameProfile profile = getOrCreateProfile(user);
+        UserGameProfile profile = getOrCreateProfileForUpdate(user);
         LocalDate today = LocalDate.now(ZONE_SP);
 
         boolean newCheckin = profile.recordCheckin(today);
@@ -119,11 +124,11 @@ public class GamificationService {
      */
     @Transactional
     public ClaimQuestResponseDTO claimQuest(User user, UUID questId) {
-        UserQuest quest = questRepository.findByIdAndUserId(questId, user.getId())
+        UserQuest quest = questRepository.findByIdAndUserIdForUpdate(questId, user.getId())
                 .orElseThrow(() -> new NotFoundException("Missão não encontrada."));
 
         int xpReward = quest.claim();
-        UserGameProfile profile = getOrCreateProfile(user);
+        UserGameProfile profile = getOrCreateProfileForUpdate(user);
         boolean leveledUp = profile.addXp(xpReward);
 
         questRepository.save(quest);

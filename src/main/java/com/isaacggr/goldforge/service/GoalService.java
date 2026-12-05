@@ -326,11 +326,12 @@ public class GoalService {
     }
 
     private void clearCurrentPrimaryGoal(UUID userId, UUID excludeGoalId) {
-        goalRepository.findByUserIdAndPrimaryTrue(userId)
-                .filter(currentPrimary -> excludeGoalId == null || !excludeGoalId.equals(currentPrimary.getId()))
-                .ifPresent(currentPrimary -> {
-                    currentPrimary.unmarkAsPrimary();
-                    goalRepository.save(currentPrimary);
-                });
+        List<Goal> primaryGoals = goalRepository.findAllPrimaryByUserIdForUpdate(userId);
+        for (Goal currentPrimary : primaryGoals) {
+            if (excludeGoalId == null || !excludeGoalId.equals(currentPrimary.getId())) {
+                currentPrimary.unmarkAsPrimary();
+                goalRepository.save(currentPrimary);
+            }
+        }
     }
 }
