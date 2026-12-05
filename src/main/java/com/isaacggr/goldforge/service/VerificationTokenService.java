@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
@@ -37,7 +38,7 @@ public class VerificationTokenService {
         invalidateExistingTokens(user.getId(), TokenType.EMAIL_VERIFICATION);
 
         String code = generateNumericCode();
-        LocalDateTime expiresAt = LocalDateTime.now().plusHours(24);
+        LocalDateTime expiresAt = AppTime.now().plusHours(24);
 
         VerificationToken verificationToken = new VerificationToken(user, code, TokenType.EMAIL_VERIFICATION, expiresAt);
         return verificationTokenRepository.save(verificationToken);
@@ -50,7 +51,7 @@ public class VerificationTokenService {
         invalidateExistingTokens(user.getId(), TokenType.PASSWORD_RESET);
 
         String code = generateNumericCode();
-        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30);
+        LocalDateTime expiresAt = AppTime.now().plusMinutes(30);
 
         VerificationToken verificationToken = new VerificationToken(user, code, TokenType.PASSWORD_RESET, expiresAt);
         return verificationTokenRepository.save(verificationToken);
@@ -115,9 +116,9 @@ public class VerificationTokenService {
     // LIMPEZA AGENDADA DE TOKENS EXPIRADOS
     // Executa diariamente às 03:00 da manhã
     // ==========================================
-    @Scheduled(cron = "0 0 3 * * ?")
+    @Scheduled(cron = "0 0 3 * * ?", zone = AppTime.SAO_PAULO_ZONE_ID)
     public void purgeExpiredTokens() {
-        int deleted = verificationTokenRepository.deleteByExpiresAtBefore(LocalDateTime.now());
+        int deleted = verificationTokenRepository.deleteByExpiresAtBefore(AppTime.now());
         if (deleted > 0) {
             log.info("🧹 Expurgo de tokens agendado: {} registros expirados removidos.", deleted);
         }

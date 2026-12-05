@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.enums.TokenType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -47,7 +48,7 @@ public class VerificationToken {
     private int attempts = 0;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     public VerificationToken(User user, String token, TokenType type, LocalDateTime expiresAt) {
         this.user = user;
@@ -56,7 +57,7 @@ public class VerificationToken {
         this.expiresAt = expiresAt;
         this.used = false;
         this.attempts = 0;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
     }
 
     // ======================
@@ -64,7 +65,7 @@ public class VerificationToken {
     // ======================
 
     public boolean isExpired() {
-        return LocalDateTime.now().isAfter(this.expiresAt);
+        return AppTime.now().isAfter(this.expiresAt);
     }
 
     public boolean isValid() {

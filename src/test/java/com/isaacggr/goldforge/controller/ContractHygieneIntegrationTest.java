@@ -362,7 +362,7 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
         Goal olderGoal = new Goal(authenticatedUser, "Viagem Japão", null, new BigDecimal("10000.00"), null, true);
         ReflectionTestUtils.setField(olderGoal, "id", oldGoalId);
 
-        when(goalRepository.findByUserIdAndPrimaryTrue(userId)).thenReturn(Optional.of(olderGoal));
+        when(goalRepository.findAllPrimaryByUserIdForUpdate(userId)).thenReturn(List.of(olderGoal));
         when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> {
             Goal g = inv.getArgument(0);
             if (g.getId() == null) {
@@ -516,6 +516,7 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
         );
         ReflectionTestUtils.setField(monthlyBill, "id", billId);
 
+        when(billRepository.findByIdAndUserIdForUpdate(billId, userId)).thenReturn(Optional.of(monthlyBill));
         when(billRepository.findByIdAndUserId(billId, userId)).thenReturn(Optional.of(monthlyBill));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> {
             Transaction tx = invocation.getArgument(0);
@@ -593,18 +594,17 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
         LocalDate prevStart = LocalDate.of(2026, 10, 29);
         LocalDate prevEnd = LocalDate.of(2026, 10, 31);
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, start, end))
-                .thenReturn(new BigDecimal("1500.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, start, end))
-                .thenReturn(new BigDecimal("500.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, start, end))
-                .thenReturn(BigDecimal.ZERO);
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("1000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("400.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, prevStart, prevEnd))
-                .thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, start, end))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("1500.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("500.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.SAVINGS, new BigDecimal("200.00"))
+                ));
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, prevStart, prevEnd))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("1000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("400.00"))
+                ));
         when(transactionRepository.sumAmountByCategory(userId, TransactionType.EXPENSE, start, end))
                 .thenReturn(List.of());
 
@@ -613,13 +613,17 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
                         .param("endDate", "2026-11-03")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalSavings").value(200.0))
+                .andExpect(jsonPath("$.balance").value(800.0))
                 .andExpect(jsonPath("$.previous.totalIncome").value(1000.0))
+                .andExpect(jsonPath("$.previous.totalSavings").value(0.0))
                 .andExpect(jsonPath("$.variation.incomePercentage").value(50.0))
-                .andExpect(jsonPath("$.variation.balanceDifference").value(400.0));
+                .andExpect(jsonPath("$.variation.balanceDifference").value(200.0));
 
         when(transactionRepository.aggregateByDateAndType(userId, start, end))
                 .thenReturn(List.of(
                         new TransactionRepository.DailyAggregate(LocalDate.of(2026, 11, 1), TransactionType.INCOME, new BigDecimal("1500.00")),
+                        new TransactionRepository.DailyAggregate(LocalDate.of(2026, 11, 2), TransactionType.SAVINGS, new BigDecimal("200.00")),
                         new TransactionRepository.DailyAggregate(LocalDate.of(2026, 11, 3), TransactionType.EXPENSE, new BigDecimal("500.00"))
                 ));
 
@@ -631,8 +635,9 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
                 .andExpect(jsonPath("$.granularity").value("DAILY"))
                 .andExpect(jsonPath("$.points.length()").value(3))
                 .andExpect(jsonPath("$.points[1].period").value("2026-11-02"))
-                .andExpect(jsonPath("$.points[1].cumulativeBalance").value(1500.0))
-                .andExpect(jsonPath("$.points[2].cumulativeBalance").value(1000.0));
+                .andExpect(jsonPath("$.points[1].savings").value(200.0))
+                .andExpect(jsonPath("$.points[1].cumulativeBalance").value(1300.0))
+                .andExpect(jsonPath("$.points[2].cumulativeBalance").value(800.0));
 
         mockMvc.perform(get("/dashboard/timeseries")
                         .param("startDate", "2026-11-10")
@@ -910,5 +915,46 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Corpo da requisição inválido ou com valores mal formatados"));
+    }
+
+    @Test
+    @DisplayName("GlobalExceptionHandler deve retornar 400 para UUID/data inválidos e parâmetro ausente, e 409 para conflito de integridade/lock")
+    void globalExceptionHandler_HandlesTypeMismatchMissingParamAndConflictExceptions() throws Exception {
+        // MethodArgumentTypeMismatchException (UUID inválido na URL)
+        mockMvc.perform(get("/bills/uuid-invalido")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        // MissingServletRequestParameterException (/auth/resend-code sem parâmetro obrigatório email)
+        mockMvc.perform(post("/auth/resend-code"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("O parâmetro obrigatório 'email' não foi informado"));
+
+        // DataIntegrityViolationException -> 409 Conflict
+        when(transactionRepository.save(any(Transaction.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+        mockMvc.perform(post("/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 50.00,
+                                  "type": "EXPENSE",
+                                  "category": "ALIMENTACAO",
+                                  "date": "2026-11-20"
+                                }
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+
+        // OptimisticLockingFailureException -> 409 Conflict
+        when(billRepository.findByIdAndUserIdForUpdate(any(UUID.class), eq(userId)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("stale version"));
+        mockMvc.perform(patch("/bills/" + UUID.randomUUID() + "/pay")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
     }
 }

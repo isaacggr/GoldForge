@@ -1,17 +1,26 @@
 package com.isaacggr.goldforge.config;
 
+import com.isaacggr.goldforge.domain.entity.User;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,12 +36,19 @@ class RateLimitFilterTest {
         properties.setLoginMaxRequests(2);
         properties.setVerificationMaxRequests(2);
         properties.setEmailDispatchMaxRequests(2);
+        properties.setReportEmailMaxRequests(2);
+        properties.setInstallmentCreateMaxRequests(2);
 
         SlidingWindowRateLimiter limiter = new SlidingWindowRateLimiter(
                 Clock.fixed(Instant.parse("2026-11-12T03:00:00Z"), ZoneOffset.UTC),
                 100
         );
         filter = new RateLimitFilter(limiter, properties, new ObjectMapper());
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -125,5 +141,69 @@ class RateLimitFilterTest {
             filter.doFilter(privateReq, privateRes, new MockFilterChain());
             assertNull(privateRes.getHeader("X-RateLimit-Limit"));
         }
+    }
+
+    @Test
+    @DisplayName("Deve bloquear ataques distribuídos contra a mesma conta/e-mail mesmo variando IP")
+    void shouldRateLimitByAccountEmailAcrossDifferentIps() throws Exception {
+        byte[] payload = "{\"email\":\"Vitima@Example.com\",\"password\":\"errada\"}".getBytes(StandardCharsets.UTF_8);
+
+        for (int i = 1; i <= 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/auth/login");
+            req.setRemoteAddr("198.51.100." + (100 + i));
+            req.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            req.setContent(payload);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertEquals(200, res.getStatus());
+        }
+
+        // 3ª tentativa de um 3º IP distinto mirando o mesmo e-mail deve receber 429
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("POST", "/auth/login");
+        blockedReq.setRemoteAddr("198.51.100.250");
+        blockedReq.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        blockedReq.setContent(payload);
+        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
+        filter.doFilter(blockedReq, blockedRes, new MockFilterChain());
+
+        assertEquals(429, blockedRes.getStatus());
+    }
+
+    @Test
+    @DisplayName("Deve aplicar rate limit por usuário autenticado em POST /reports/*/send-me e POST /installments")
+    void shouldRateLimitAuthenticatedExpensiveEndpoints() throws Exception {
+        User user = new User("Isaac", "isaac@example.com", "hash");
+        ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of())
+        );
+
+        for (int i = 0; i < 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/reports/monthly/send-me");
+            req.setRemoteAddr("198.51.100." + (10 + i));
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertEquals(200, res.getStatus());
+        }
+
+        MockHttpServletRequest blockedReport = new MockHttpServletRequest("POST", "/reports/monthly/send-me");
+        blockedReport.setRemoteAddr("198.51.100.99");
+        MockHttpServletResponse blockedReportRes = new MockHttpServletResponse();
+        filter.doFilter(blockedReport, blockedReportRes, new MockFilterChain());
+        assertEquals(429, blockedReportRes.getStatus());
+
+        for (int i = 0; i < 2; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/installments");
+            req.setRemoteAddr("198.51.100." + (20 + i));
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertEquals(200, res.getStatus());
+        }
+
+        MockHttpServletRequest blockedInst = new MockHttpServletRequest("POST", "/installments");
+        blockedInst.setRemoteAddr("198.51.100.98");
+        MockHttpServletResponse blockedInstRes = new MockHttpServletResponse();
+        filter.doFilter(blockedInst, blockedInstRes, new MockFilterChain());
+        assertEquals(429, blockedInstRes.getStatus());
     }
 }

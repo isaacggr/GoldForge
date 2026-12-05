@@ -2,7 +2,11 @@ package com.isaacggr.goldforge.repository;
 
 import com.isaacggr.goldforge.domain.entity.UserQuest;
 import com.isaacggr.goldforge.domain.enums.QuestStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -17,6 +21,10 @@ public interface UserQuestRepository extends JpaRepository<UserQuest, UUID> {
     List<UserQuest> findByUserIdAndStatus(UUID userId, QuestStatus status);
 
     Optional<UserQuest> findByIdAndUserId(UUID id, UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT q FROM UserQuest q WHERE q.id = :id AND q.user.id = :userId")
+    Optional<UserQuest> findByIdAndUserIdForUpdate(@Param("id") UUID id, @Param("userId") UUID userId);
 
     Optional<UserQuest> findByUserIdAndQuestCodeAndPeriodKey(UUID userId, String questCode, String periodKey);
 

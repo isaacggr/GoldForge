@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -86,7 +87,7 @@ public class User {
 
     public void markAsDeleted() {
         this.deleted = true;
-        this.deletedAt = LocalDateTime.now();
+        this.deletedAt = AppTime.now();
     }
 
     public boolean canReactivate(LocalDateTime referenceTime) {

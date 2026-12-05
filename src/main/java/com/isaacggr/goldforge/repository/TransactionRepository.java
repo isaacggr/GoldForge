@@ -113,6 +113,30 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID>,
             @Param("type") TransactionType type
     );
 
+    // 📊 Soma total agrupada por tipo (INCOME, EXPENSE, SAVINGS) em 1 única consulta
+    @Query("""
+        SELECT new com.isaacggr.goldforge.repository.TransactionRepository$TypeAggregate(t.type, COALESCE(SUM(t.amount), 0))
+        FROM Transaction t
+        WHERE t.user.id = :userId
+          AND t.date >= :startDate
+          AND t.date <= :endDate
+        GROUP BY t.type
+    """)
+    List<TypeAggregate> sumAmountGroupedByTypeAndPeriod(
+            @Param("userId") UUID userId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate
+    );
+
+    /**
+     * Projeção JPQL agregada por tipo no período para reduzir roundtrips no resumo do Dashboard.
+     */
+    record TypeAggregate(
+            TransactionType type,
+            BigDecimal total
+    ) {
+    }
+
     /**
      * Projeção JPQL agregada por data e tipo para composição eficiente de séries temporais.
      */

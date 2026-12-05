@@ -52,19 +52,17 @@ class DashboardServiceTest {
         LocalDate prevStart = LocalDate.of(2026, 2, 1);
         LocalDate prevEnd = LocalDate.of(2026, 2, 28);
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, startDate, endDate))
-                .thenReturn(new BigDecimal("5000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, startDate, endDate))
-                .thenReturn(new BigDecimal("2100.50"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, startDate, endDate))
-                .thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, startDate, endDate))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("5000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("2100.50"))
+                ));
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("4000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("4100.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, prevStart, prevEnd))
-                .thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, prevStart, prevEnd))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("4000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("4100.00"))
+                ));
 
         List<CategoryExpenseDTO> categories = List.of(
                 new CategoryExpenseDTO("ALIMENTAÇÃO", new BigDecimal("1500.00")),
@@ -80,12 +78,14 @@ class DashboardServiceTest {
         assertEquals(endDate, summary.endDate());
         assertEquals(new BigDecimal("5000.00"), summary.totalIncome());
         assertEquals(new BigDecimal("2100.50"), summary.totalExpense());
+        assertEquals(new BigDecimal("0.00"), summary.totalSavings());
         assertEquals(new BigDecimal("2899.50"), summary.balance());
         assertEquals(2, summary.expensesByCategory().size());
 
         assertNotNull(summary.previous());
         assertEquals(prevStart, summary.previous().startDate());
         assertEquals(prevEnd, summary.previous().endDate());
+        assertEquals(new BigDecimal("0.00"), summary.previous().totalSavings());
         assertEquals(new BigDecimal("-100.00"), summary.previous().balance());
 
         assertNotNull(summary.variation());
@@ -104,12 +104,11 @@ class DashboardServiceTest {
         LocalDate expectedStart = today.withDayOfMonth(1);
         LocalDate expectedEnd = today.with(TemporalAdjusters.lastDayOfMonth());
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(eq(userId), eq(TransactionType.INCOME), eq(expectedStart), eq(expectedEnd)))
-                .thenReturn(new BigDecimal("3000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(eq(userId), eq(TransactionType.EXPENSE), eq(expectedStart), eq(expectedEnd)))
-                .thenReturn(new BigDecimal("1000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(eq(userId), eq(TransactionType.SAVINGS), any(LocalDate.class), any(LocalDate.class)))
-                .thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(eq(userId), eq(expectedStart), eq(expectedEnd)))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("3000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("1000.00"))
+                ));
         when(transactionRepository.sumAmountByCategory(eq(userId), eq(TransactionType.EXPENSE), any(LocalDate.class), any(LocalDate.class)))
                 .thenReturn(List.of());
 
@@ -120,6 +119,7 @@ class DashboardServiceTest {
         assertEquals(expectedEnd, summary.endDate());
         assertEquals(new BigDecimal("3000.00"), summary.totalIncome());
         assertEquals(new BigDecimal("1000.00"), summary.totalExpense());
+        assertEquals(new BigDecimal("0.00"), summary.totalSavings());
         assertEquals(new BigDecimal("2000.00"), summary.balance());
         assertTrue(summary.expensesByCategory().isEmpty());
         assertNotNull(summary.variation());
@@ -128,26 +128,25 @@ class DashboardServiceTest {
     }
 
     @Test
-    @DisplayName("Deve deduzir SAVINGS (aportes de metas) do saldo disponível sem inflar despesas de consumo")
+    @DisplayName("Deve expor totalSavings e deduzir SAVINGS (aportes de metas) do saldo disponível sem inflar despesas de consumo")
     void getSummary_Success_DeductsSavingsFromBalance() {
         LocalDate startDate = LocalDate.of(2026, 4, 1);
         LocalDate endDate = LocalDate.of(2026, 4, 30);
         LocalDate prevStart = LocalDate.of(2026, 3, 1);
         LocalDate prevEnd = LocalDate.of(2026, 3, 31);
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, startDate, endDate))
-                .thenReturn(new BigDecimal("5000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, startDate, endDate))
-                .thenReturn(new BigDecimal("2000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, startDate, endDate))
-                .thenReturn(new BigDecimal("1000.00"));
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, startDate, endDate))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("5000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("2000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.SAVINGS, new BigDecimal("1000.00"))
+                ));
 
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("5000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, prevStart, prevEnd))
-                .thenReturn(new BigDecimal("2000.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, prevStart, prevEnd))
-                .thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountGroupedByTypeAndPeriod(userId, prevStart, prevEnd))
+                .thenReturn(List.of(
+                        new TransactionRepository.TypeAggregate(TransactionType.INCOME, new BigDecimal("5000.00")),
+                        new TransactionRepository.TypeAggregate(TransactionType.EXPENSE, new BigDecimal("2000.00"))
+                ));
 
         when(transactionRepository.sumAmountByCategory(userId, TransactionType.EXPENSE, startDate, endDate))
                 .thenReturn(List.of());
@@ -157,8 +156,10 @@ class DashboardServiceTest {
         assertNotNull(summary);
         assertEquals(new BigDecimal("5000.00"), summary.totalIncome());
         assertEquals(new BigDecimal("2000.00"), summary.totalExpense());
+        assertEquals(new BigDecimal("1000.00"), summary.totalSavings());
         // Saldo disponível = 5000 - 2000 - 1000 = 2000.00!
         assertEquals(new BigDecimal("2000.00"), summary.balance());
+        assertEquals(new BigDecimal("0.00"), summary.previous().totalSavings());
         assertEquals(new BigDecimal("3000.00"), summary.previous().balance());
     }
 

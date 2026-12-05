@@ -11,6 +11,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
@@ -103,9 +104,9 @@ public class UserService {
     // EXPURGO DEFINITIVO APÓS 30 DIAS (LGPD)
     // Executa diariamente às 04:00 da manhã
     // ======================
-    @Scheduled(cron = "0 0 4 * * ?")
+    @Scheduled(cron = "0 0 4 * * ?", zone = AppTime.SAO_PAULO_ZONE_ID)
     public int purgeExpiredDeletedUsers() {
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(User.ACCOUNT_RETENTION_DAYS);
+        LocalDateTime cutoff = AppTime.now().minusDays(User.ACCOUNT_RETENTION_DAYS);
         int purgedCount = userRepository.deleteDeletedUsersBefore(cutoff);
         if (purgedCount > 0) {
             log.info("🧹 [EXPURGO LGPD] {} conta(s) excluída(s) definitivamente após {} dias de retenção.",

@@ -56,15 +56,11 @@ public class DashboardService {
             throw new ConflictException("A data inicial não pode ser posterior à data final");
         }
 
-        // Consultas com agregação SQL direta no MySQL (baixo uso de memória e alta velocidade)
-        BigDecimal totalIncome = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, effectiveStartDate, effectiveEndDate));
-
-        BigDecimal totalExpense = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, effectiveStartDate, effectiveEndDate));
-
-        BigDecimal totalSavings = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, effectiveStartDate, effectiveEndDate));
+        // Agregação agrupada por tipo (1 query por período em vez de 3 queries separadas)
+        Map<TransactionType, BigDecimal> currentTotals = aggregateTotalsByType(userId, effectiveStartDate, effectiveEndDate);
+        BigDecimal totalIncome = currentTotals.get(TransactionType.INCOME);
+        BigDecimal totalExpense = currentTotals.get(TransactionType.EXPENSE);
+        BigDecimal totalSavings = currentTotals.get(TransactionType.SAVINGS);
 
         BigDecimal balance = normalizeScale(totalIncome.subtract(totalExpense).subtract(totalSavings));
 
@@ -75,14 +71,10 @@ public class DashboardService {
         LocalDate prevStart = previousRange[0];
         LocalDate prevEnd = previousRange[1];
 
-        BigDecimal previousIncome = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, prevStart, prevEnd));
-
-        BigDecimal previousExpense = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, prevStart, prevEnd));
-
-        BigDecimal previousSavings = coalesceZero(transactionRepository
-                .sumAmountByTypeAndPeriod(userId, TransactionType.SAVINGS, prevStart, prevEnd));
+        Map<TransactionType, BigDecimal> previousTotals = aggregateTotalsByType(userId, prevStart, prevEnd);
+        BigDecimal previousIncome = previousTotals.get(TransactionType.INCOME);
+        BigDecimal previousExpense = previousTotals.get(TransactionType.EXPENSE);
+        BigDecimal previousSavings = previousTotals.get(TransactionType.SAVINGS);
 
         BigDecimal previousBalance = normalizeScale(previousIncome.subtract(previousExpense).subtract(previousSavings));
 
@@ -91,6 +83,7 @@ public class DashboardService {
                 prevEnd,
                 previousIncome,
                 previousExpense,
+                previousSavings,
                 previousBalance
         );
 
@@ -108,11 +101,31 @@ public class DashboardService {
                 effectiveEndDate,
                 totalIncome,
                 totalExpense,
+                totalSavings,
                 balance,
                 expensesByCategory,
                 previous,
                 variation
         );
+    }
+
+    private Map<TransactionType, BigDecimal> aggregateTotalsByType(UUID userId, LocalDate startDate, LocalDate endDate) {
+        Map<TransactionType, BigDecimal> totals = new HashMap<>();
+        BigDecimal zero = normalizeScale(BigDecimal.ZERO);
+        totals.put(TransactionType.INCOME, zero);
+        totals.put(TransactionType.EXPENSE, zero);
+        totals.put(TransactionType.SAVINGS, zero);
+
+        List<TransactionRepository.TypeAggregate> rows = transactionRepository
+                .sumAmountGroupedByTypeAndPeriod(userId, startDate, endDate);
+        if (rows != null) {
+            for (TransactionRepository.TypeAggregate row : rows) {
+                if (row.type() != null) {
+                    totals.put(row.type(), coalesceZero(row.total()));
+                }
+            }
+        }
+        return totals;
     }
 
     public DashboardTimeseriesDTO getTimeseries(
@@ -215,6 +228,7 @@ public class DashboardService {
                     cursor,
                     income,
                     expense,
+                    savings,
                     balance,
                     cumulative
             ));
@@ -263,6 +277,7 @@ public class DashboardService {
                     cursor.atDay(1),
                     income,
                     expense,
+                    savings,
                     balance,
                     cumulative
             ));

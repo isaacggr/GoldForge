@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
@@ -103,7 +104,7 @@ public class AuthService {
             throw new UnauthorizedException("Credenciais inválidas");
         }
 
-        if (user.isDeleted() && !user.canReactivate(LocalDateTime.now())) {
+        if (user.isDeleted() && !user.canReactivate(AppTime.now())) {
             throw new UnauthorizedException("Credenciais inválidas");
         }
 
@@ -155,7 +156,7 @@ public class AuthService {
             user = optionalUser.get();
 
             if (user.isDeleted()) {
-                if (!user.canReactivate(LocalDateTime.now())) {
+                if (!user.canReactivate(AppTime.now())) {
                     throw new UnauthorizedException("Conta expirada após 30 dias da exclusão");
                 }
                 user.reactivate();
