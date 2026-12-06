@@ -150,6 +150,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return new RateLimitPolicy("USER_DATA_EXPORT", properties.getDataExportMaxRequests(), false, true);
         }
 
+        if (HttpMethod.PATCH.matches(method) && "/users/me/password".equals(path)) {
+            return new RateLimitPolicy("USER_PASSWORD_CHANGE", properties.getPasswordChangeMaxRequests(), false, true);
+        }
+
+        if (HttpMethod.POST.matches(method) && path.startsWith("/library/") && path.endsWith("/click")) {
+            return new RateLimitPolicy("LIBRARY_CLICK", properties.getLibraryClickMaxRequests(), false, true);
+        }
+
         if (!"/auth".equals(path) && !path.startsWith("/auth/")) {
             return null;
         }
@@ -181,6 +189,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private String resolveClientIp(HttpServletRequest request) {
         if (properties.isTrustForwardedHeaders()) {
+            // Prioriza cabeçalho autêntico da borda Cloudflare (Cloudflare Tunnel / Proxy)
+            String cfConnectingIp = request.getHeader("CF-Connecting-IP");
+            if (cfConnectingIp != null && !cfConnectingIp.isBlank()) {
+                return cfConnectingIp.trim();
+            }
             String forwardedFor = request.getHeader("X-Forwarded-For");
             if (forwardedFor != null && !forwardedFor.isBlank()) {
                 String firstIp = forwardedFor.split(",")[0].trim();

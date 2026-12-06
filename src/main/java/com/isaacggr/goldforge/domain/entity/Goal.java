@@ -1,6 +1,8 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.enums.GoalStatus;
+import com.isaacggr.goldforge.exception.ConflictException;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -56,10 +58,10 @@ public class Goal {
     private GoalStatus status = GoalStatus.IN_PROGRESS;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     public Goal(
             User user,
@@ -76,21 +78,23 @@ public class Goal {
         this.currentAmount = Transaction.normalizeMonetaryAmount(BigDecimal.ZERO);
         this.deadline = deadline;
         this.primary = primary;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        LocalDateTime now = AppTime.now();
+        this.createdAt = now;
+        this.updatedAt = now;
     }
 
     @PrePersist
     protected void onCreate() {
+        LocalDateTime now = AppTime.now();
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = now;
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = now;
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public void update(
@@ -102,9 +106,21 @@ public class Goal {
     ) {
         this.title = normalizeRequiredTitle(title);
         this.description = normalizeOptionalText(description);
+        BigDecimal previousTarget = this.targetAmount;
         this.targetAmount = normalizePositiveAmount(targetAmount, "O valor alvo da meta deve ser maior que zero");
         this.deadline = deadline;
         this.primary = primary;
+
+        if (this.status == GoalStatus.REALIZED) {
+            if (previousTarget != null && this.targetAmount.compareTo(previousTarget) > 0
+                    && this.currentAmount.compareTo(this.targetAmount) < 0) {
+                this.status = GoalStatus.IN_PROGRESS;
+            }
+        } else {
+            this.status = this.currentAmount.compareTo(this.targetAmount) >= 0
+                    ? GoalStatus.COMPLETED
+                    : GoalStatus.IN_PROGRESS;
+        }
     }
 
     public void markAsPrimary() {
@@ -127,15 +143,26 @@ public class Goal {
 
     public void revertContribution(BigDecimal amount) {
         BigDecimal normalized = normalizePositiveAmount(amount, "O valor do aporte deve ser maior que zero");
-        BigDecimal updated = this.currentAmount.subtract(normalized);
-        this.currentAmount = updated.compareTo(BigDecimal.ZERO) > 0
-                ? Transaction.normalizeMonetaryAmount(updated)
-                : Transaction.normalizeMonetaryAmount(BigDecimal.ZERO);
+        if (this.currentAmount.compareTo(normalized) < 0) {
+            throw new ConflictException(
+                    "Não é possível estornar ou reduzir este aporte porque parte do valor já foi sacada da meta. Estorne o saque primeiro."
+            );
+        }
+        this.currentAmount = Transaction.normalizeMonetaryAmount(this.currentAmount.subtract(normalized));
         if (this.status != GoalStatus.REALIZED) {
             this.status = this.currentAmount.compareTo(this.targetAmount) >= 0
                     ? GoalStatus.COMPLETED
                     : GoalStatus.IN_PROGRESS;
         }
+    }
+
+    public void revertWithdrawal(BigDecimal amount) {
+        BigDecimal normalized = normalizePositiveAmount(amount, "O valor do saque deve ser maior que zero");
+        this.currentAmount = Transaction.normalizeMonetaryAmount(this.currentAmount.add(normalized));
+        this.status = this.currentAmount.compareTo(this.targetAmount) >= 0
+                ? GoalStatus.COMPLETED
+                : GoalStatus.IN_PROGRESS;
+        this.updatedAt = AppTime.now();
     }
 
     public void applyWithdrawal(BigDecimal amount) {
@@ -153,7 +180,7 @@ public class Goal {
 
     public void markAsRealized() {
         this.status = GoalStatus.REALIZED;
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public BigDecimal getRemainingAmount() {

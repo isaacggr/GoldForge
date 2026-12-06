@@ -203,12 +203,12 @@ class UserServiceTest {
         UUID id = UUID.randomUUID();
         when(userRepository.findByIdAndDeletedFalse(id)).thenReturn(Optional.of(sampleUser));
         when(passwordEncoder.matches("SenhaAtual123", "encodedPassword123")).thenReturn(true);
-        when(passwordEncoder.matches("NovaSenha123", "encodedPassword123")).thenReturn(false);
         when(passwordEncoder.encode("NovaSenha123")).thenReturn("encodedNovaSenha");
 
         userService.changePassword(id, new UserPasswordUpdateDTO("SenhaAtual123", "NovaSenha123"));
 
         assertEquals("encodedNovaSenha", sampleUser.getPasswordHash());
+        verify(passwordEncoder, times(1)).matches(anyString(), anyString());
         verify(userRepository).save(sampleUser);
     }
 

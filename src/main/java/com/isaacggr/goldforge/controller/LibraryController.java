@@ -27,7 +27,7 @@ import java.util.UUID;
 @RequestMapping("/library")
 @RequiredArgsConstructor
 @Tag(name = "Biblioteca da Forja", description = "Curadoria de livros e guias de educação financeira com acompanhamento de leitura")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "Bearer Authentication")
 public class LibraryController {
 
     private final LibraryService libraryService;

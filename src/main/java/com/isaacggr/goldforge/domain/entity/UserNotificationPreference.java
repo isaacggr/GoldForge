@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -51,10 +53,10 @@ public class UserNotificationPreference {
     private boolean goalAlertsInAppEnabled = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     public UserNotificationPreference(
             User user,
@@ -74,8 +76,8 @@ public class UserNotificationPreference {
         this.monthlyReportInAppEnabled = monthlyReportInAppEnabled;
         this.budgetAlertsInAppEnabled = budgetAlertsInAppEnabled;
         this.goalAlertsInAppEnabled = goalAlertsInAppEnabled;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public static UserNotificationPreference defaultFor(User user) {
@@ -94,14 +96,14 @@ public class UserNotificationPreference {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public void update(

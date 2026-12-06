@@ -1,6 +1,7 @@
 package com.isaacggr.goldforge.exception;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.isaacggr.goldforge.domain.AppTime;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -25,13 +26,13 @@ public class ErrorResponse {
     public ErrorResponse(int status, String message) {
         this.status = status;
         this.message = message;
-        this.timestamp = LocalDateTime.now();
+        this.timestamp = AppTime.now();
     }
 
     public ErrorResponse(int status, String message, Map<String, String> errors) {
         this.status = status;
         this.message = message;
-        this.timestamp = LocalDateTime.now();
+        this.timestamp = AppTime.now();
         this.errors = errors;
     }
 

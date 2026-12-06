@@ -6,14 +6,17 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Limitador de taxa em memória baseado em janela deslizante exata (Sliding Window Log).
- * Mantém o uso de memória limitado por {@code maxTrackedKeys} e limpeza periódica de janelas expiradas.
+ * Separa buckets de IP dos buckets por conta/e-mail para impedir que rotação de IPs
+ * remova a proteção anti-brute-force de uma conta específica.
  */
 @Component
 public class SlidingWindowRateLimiter {
@@ -27,13 +30,16 @@ public class SlidingWindowRateLimiter {
 
     private static final class WindowBucket {
         private final ArrayDeque<Long> timestampsMillis = new ArrayDeque<>();
-        private long lastAccessMillis;
-        private long expiresAtMillis;
+        private volatile long lastAccessMillis;
+        private volatile long expiresAtMillis;
     }
+
+    private record BucketSnapshot(String key, long lastAccessMillis) {}
 
     private final Clock clock;
     private final int maxTrackedKeys;
-    private final ConcurrentHashMap<String, WindowBucket> buckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, WindowBucket> primaryBuckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, WindowBucket> accountBuckets = new ConcurrentHashMap<>();
     private final AtomicLong operationCounter = new AtomicLong(0);
 
     @Autowired
@@ -51,10 +57,11 @@ public class SlidingWindowRateLimiter {
         long windowMillis = Math.max(1L, window.toMillis());
         long nowMillis = clock.millis();
 
-        cleanupIfNeeded(key, nowMillis);
+        ConcurrentHashMap<String, WindowBucket> targetMap = selectBucketMap(key);
+        cleanupIfNeeded(targetMap, key, nowMillis);
 
         final RateLimitDecision[] decisionHolder = new RateLimitDecision[1];
-        buckets.compute(key, (ignored, existing) -> {
+        targetMap.compute(key, (ignored, existing) -> {
             WindowBucket bucket = existing != null ? existing : new WindowBucket();
             evictExpiredTimestamps(bucket, nowMillis - windowMillis);
             bucket.lastAccessMillis = nowMillis;
@@ -78,7 +85,11 @@ public class SlidingWindowRateLimiter {
     }
 
     public int trackedKeysCount() {
-        return buckets.size();
+        return primaryBuckets.size() + accountBuckets.size();
+    }
+
+    private ConcurrentHashMap<String, WindowBucket> selectBucketMap(String key) {
+        return (key != null && key.contains(":account:")) ? accountBuckets : primaryBuckets;
     }
 
     private void evictExpiredTimestamps(WindowBucket bucket, long cutoffMillis) {
@@ -87,29 +98,34 @@ public class SlidingWindowRateLimiter {
         }
     }
 
-    private void cleanupIfNeeded(String incomingKey, long nowMillis) {
+    private void cleanupIfNeeded(ConcurrentHashMap<String, WindowBucket> map, String incomingKey, long nowMillis) {
         boolean periodicSweep = (operationCounter.incrementAndGet() & 0xFF) == 0;
-        boolean capacityReached = buckets.size() >= maxTrackedKeys && !buckets.containsKey(incomingKey);
+        boolean capacityReached = map.size() >= maxTrackedKeys && !map.containsKey(incomingKey);
 
         if (!periodicSweep && !capacityReached) {
             return;
         }
 
-        for (Map.Entry<String, WindowBucket> entry : buckets.entrySet()) {
+        for (Map.Entry<String, WindowBucket> entry : map.entrySet()) {
             if (entry.getValue().expiresAtMillis <= nowMillis) {
-                buckets.computeIfPresent(entry.getKey(), (k, bucket) ->
+                map.computeIfPresent(entry.getKey(), (k, bucket) ->
                         bucket.expiresAtMillis <= nowMillis ? null : bucket
                 );
             }
         }
 
-        if (buckets.size() >= maxTrackedKeys && !buckets.containsKey(incomingKey)) {
-            int toRemove = (buckets.size() - maxTrackedKeys) + 1;
-            buckets.entrySet().stream()
-                    .sorted(Comparator.comparingLong(e -> e.getValue().lastAccessMillis))
-                    .limit(toRemove)
-                    .map(Map.Entry::getKey)
-                    .forEach(oldestKey -> buckets.computeIfPresent(oldestKey, (k, b) -> null));
+        if (map.size() >= maxTrackedKeys && !map.containsKey(incomingKey)) {
+            int toRemove = (map.size() - maxTrackedKeys) + 1;
+            // Tira snapshot imutável dos timestamps antes de ordenar para evitar IllegalArgumentException no TimSort sob concorrência
+            List<BucketSnapshot> snapshots = new ArrayList<>(map.size());
+            for (Map.Entry<String, WindowBucket> entry : map.entrySet()) {
+                snapshots.add(new BucketSnapshot(entry.getKey(), entry.getValue().lastAccessMillis));
+            }
+            snapshots.sort(Comparator.comparingLong(BucketSnapshot::lastAccessMillis));
+            int limit = Math.min(toRemove, snapshots.size());
+            for (int i = 0; i < limit; i++) {
+                map.computeIfPresent(snapshots.get(i).key(), (k, b) -> null);
+            }
         }
     }
 }

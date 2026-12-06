@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import com.isaacggr.goldforge.domain.enums.QuestCategory;
 import com.isaacggr.goldforge.domain.enums.QuestStatus;
 import com.isaacggr.goldforge.exception.BusinessException;
@@ -73,10 +75,10 @@ public class UserQuest {
     private LocalDateTime claimedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     public UserQuest(
             User user,
@@ -100,21 +102,21 @@ public class UserQuest {
         this.status = QuestStatus.IN_PROGRESS;
         this.periodKey = periodKey;
         this.expiresAt = expiresAt;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     /**
@@ -126,11 +128,11 @@ public class UserQuest {
         }
 
         this.currentProgress = Math.min(this.targetProgress, this.currentProgress + amount);
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
 
         if (this.currentProgress >= this.targetProgress) {
             this.status = QuestStatus.COMPLETED;
-            this.completedAt = LocalDateTime.now();
+            this.completedAt = AppTime.now();
             return true;
         }
         return false;
@@ -145,11 +147,11 @@ public class UserQuest {
         }
 
         this.currentProgress = Math.min(this.targetProgress, Math.max(0, progress));
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
 
         if (this.currentProgress >= this.targetProgress) {
             this.status = QuestStatus.COMPLETED;
-            this.completedAt = LocalDateTime.now();
+            this.completedAt = AppTime.now();
             return true;
         }
         return false;
@@ -167,8 +169,8 @@ public class UserQuest {
         }
 
         this.status = QuestStatus.CLAIMED;
-        this.claimedAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.claimedAt = AppTime.now();
+        this.updatedAt = AppTime.now();
         return this.xpReward;
     }
 }

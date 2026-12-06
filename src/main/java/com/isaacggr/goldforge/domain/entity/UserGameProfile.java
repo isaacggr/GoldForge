@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -45,10 +47,10 @@ public class UserGameProfile {
     private LocalDate lastCheckinDate;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     public UserGameProfile(User user) {
         this.user = user;
@@ -56,21 +58,21 @@ public class UserGameProfile {
         this.currentLevel = 1;
         this.streakDays = 0;
         this.lastCheckinDate = null;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     /**
@@ -82,7 +84,7 @@ public class UserGameProfile {
         int previousLevel = this.currentLevel;
         this.totalXp += xp;
         this.currentLevel = calculateLevelForXp(this.totalXp);
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
         return this.currentLevel > previousLevel;
     }
 
@@ -103,7 +105,7 @@ public class UserGameProfile {
         }
 
         this.lastCheckinDate = today;
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
         return true;
     }
 

@@ -2,7 +2,9 @@ package com.isaacggr.goldforge.repository;
 
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,7 +19,8 @@ public interface VerificationTokenRepository extends JpaRepository<VerificationT
     // 🔍 Buscar token ativo por string e tipo (legado / fallback)
     Optional<VerificationToken> findByTokenAndTypeAndUsedFalse(String token, TokenType type);
 
-    // 🔍 Buscar token ativo escopado pelo e-mail do usuário (Prevenção de colisão e Brute Force)
+    // 🔒 Buscar token ativo escopado pelo e-mail com lock pessimista (impede rajadas paralelas burlarem o limite de 5 tentativas)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<VerificationToken> findByUserEmailAndTypeAndUsedFalse(String email, TokenType type);
 
     // 🔒 Buscar tokens pendentes de um determinado usuário para invalidar anteriores

@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.controller;
 
+import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.dto.auth.AuthenticatedSession;
 import com.isaacggr.goldforge.dto.auth.ForgotPasswordRequestDTO;
 import com.isaacggr.goldforge.dto.auth.GoogleLoginRequestDTO;
@@ -80,10 +81,15 @@ public class AuthController {
     @PostMapping("/logout")
     @Operation(
             summary = "Encerrar sessão (Logout)",
-            description = "Limpa o cookie HTTP-Only de autenticação no navegador do usuário."
+            description = "Revoga tokens ativos do usuário autenticado (quando presente) e limpa o cookie HTTP-Only no navegador."
     )
     @ApiResponse(responseCode = "204", description = "Sessão encerrada com sucesso")
-    public ResponseEntity<Void> logout() {
+    public ResponseEntity<Void> logout(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal User user
+    ) {
+        if (user != null) {
+            authService.logout(user);
+        }
         ResponseCookie logoutCookie = authCookieService.createLogoutCookie();
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, logoutCookie.toString())

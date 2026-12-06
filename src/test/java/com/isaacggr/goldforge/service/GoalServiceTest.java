@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import com.isaacggr.goldforge.domain.entity.Goal;
 import com.isaacggr.goldforge.domain.entity.GoalContribution;
 import com.isaacggr.goldforge.domain.entity.Transaction;
@@ -291,7 +293,7 @@ class GoalServiceTest {
         assertEquals(GoalStatus.COMPLETED, sampleGoal.getStatus());
 
         UUID contribId = UUID.randomUUID();
-        GoalContribution contribution = new GoalContribution(sampleGoal, new BigDecimal("500.00"), LocalDate.now(), "Extra");
+        GoalContribution contribution = new GoalContribution(sampleGoal, new BigDecimal("500.00"), AppTime.today(), "Extra");
         ReflectionTestUtils.setField(contribution, "id", contribId);
 
         when(goalContributionRepository.findByIdAndGoalIdAndGoalUserId(contribId, goalId, userId))
@@ -338,10 +340,10 @@ class GoalServiceTest {
     @Test
     @DisplayName("Deve excluir transações vinculadas e contribuições ao deletar meta para estornar saldo do mês")
     void delete_DeletesLinkedTransactionsAndRestoresCheckingBalance() {
-        Transaction savingsTx = new Transaction(sampleUser, new BigDecimal("500.00"), TransactionType.SAVINGS, "METAS", LocalDate.now(), "Aporte: Reserva");
+        Transaction savingsTx = new Transaction(sampleUser, new BigDecimal("500.00"), TransactionType.SAVINGS, "METAS", AppTime.today(), "Aporte: Reserva");
         ReflectionTestUtils.setField(savingsTx, "id", UUID.randomUUID());
 
-        GoalContribution contribution = new GoalContribution(sampleGoal, new BigDecimal("500.00"), LocalDate.now(), "Aporte", GoalContributionType.CONTRIBUTION, savingsTx);
+        GoalContribution contribution = new GoalContribution(sampleGoal, new BigDecimal("500.00"), AppTime.today(), "Aporte", GoalContributionType.CONTRIBUTION, savingsTx);
         ReflectionTestUtils.setField(contribution, "id", UUID.randomUUID());
 
         when(goalRepository.findByIdAndUserId(goalId, userId)).thenReturn(Optional.of(sampleGoal));
@@ -365,7 +367,7 @@ class GoalServiceTest {
         when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
 
         GoalContributionResponseDTO response = goalService.addContribution(
-                goalId, userId, new GoalContributionCreateDTO(new BigDecimal("500.00"), LocalDate.now(), "Meta batida")
+                goalId, userId, new GoalContributionCreateDTO(new BigDecimal("500.00"), AppTime.today(), "Meta batida")
         );
 
         assertEquals(GoalStatus.COMPLETED, response.goal().status());
@@ -474,11 +476,11 @@ class GoalServiceTest {
         assertEquals(new BigDecimal("1500.00"), sampleGoal.getCurrentAmount());
 
         UUID contribId = UUID.randomUUID();
-        Transaction linkedTx = new Transaction(sampleUser, new BigDecimal("500.00"), TransactionType.INCOME, "RESGATE DE META", LocalDate.now(), "Resgate");
+        Transaction linkedTx = new Transaction(sampleUser, new BigDecimal("500.00"), TransactionType.INCOME, "RESGATE DE META", AppTime.today(), "Resgate");
         GoalContribution withdrawal = new GoalContribution(
                 sampleGoal,
                 new BigDecimal("500.00"),
-                LocalDate.now(),
+                AppTime.today(),
                 "Saque",
                 GoalContributionType.WITHDRAWAL,
                 linkedTx
