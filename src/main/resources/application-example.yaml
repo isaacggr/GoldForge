@@ -82,6 +82,9 @@ app:
     email-dispatch-max-requests: ${RATE_LIMIT_EMAIL_DISPATCH_MAX_REQUESTS:5}
 
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
