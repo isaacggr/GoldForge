@@ -4,19 +4,25 @@ import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.Bill;
 import com.isaacggr.goldforge.domain.entity.Goal;
 import com.isaacggr.goldforge.domain.entity.InstallmentGroup;
+import com.isaacggr.goldforge.domain.entity.LibraryItem;
 import com.isaacggr.goldforge.domain.entity.Transaction;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.BillRecurrence;
+import com.isaacggr.goldforge.domain.enums.LibraryItemType;
+import com.isaacggr.goldforge.domain.enums.LibraryProgressStatus;
+import com.isaacggr.goldforge.domain.enums.LibraryTrack;
 import com.isaacggr.goldforge.domain.enums.TokenType;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
 import com.isaacggr.goldforge.dto.budget.BudgetCreateDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetProgressDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetResponseDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetUpdateDTO;
+import com.isaacggr.goldforge.dto.library.LibraryItemResponseDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.service.BudgetService;
 import com.isaacggr.goldforge.service.InstallmentService;
+import com.isaacggr.goldforge.service.LibraryService;
 import com.isaacggr.goldforge.service.VerificationTokenService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -82,6 +88,15 @@ class JpaPersistenceIntegrationTest {
     private InstallmentService installmentService;
 
     @Autowired
+    private LibraryItemRepository libraryItemRepository;
+
+    @Autowired
+    private UserLibraryProgressRepository userLibraryProgressRepository;
+
+    @Autowired
+    private LibraryService libraryService;
+
+    @Autowired
     private TransactionTemplate transactionTemplate;
 
     @MockitoBean
@@ -94,6 +109,8 @@ class JpaPersistenceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        userLibraryProgressRepository.deleteAll();
+        libraryItemRepository.deleteAll();
         verificationTokenRepository.deleteAll();
         billRepository.deleteAll();
         installmentGroupRepository.deleteAll();
@@ -251,5 +268,39 @@ class JpaPersistenceIntegrationTest {
         assertEquals(1, budgetService.getProgress(user.getId(), 12, 2026).size());
         assertTrue(budgetService.getProgress(user.getId(), 1, 2027).isEmpty());
         assertTrue(budgetService.getProgress(user.getId(), 2, 2027).isEmpty());
+    }
+
+    @Test
+    @DisplayName("Deve persistir progresso de leitura e incrementar cliques atomicamente na Biblioteca da Forja")
+    void libraryCatalogProgressAndClicks_WorkEndToEndOnRealJpa() {
+        LibraryItem item = libraryItemRepository.save(new LibraryItem(
+                "psicologia-financeira-jpa",
+                "A Psicologia Financeira",
+                "Morgan Housel",
+                LibraryTrack.MENTALIDADE,
+                LibraryItemType.BOOK,
+                1,
+                "Resumo sobre comportamento financeiro.",
+                "Paciência|Margem de segurança",
+                "https://www.amazon.com.br/s?k=Psicologia+Financeira",
+                "Destaque",
+                "indigo",
+                1
+        ));
+
+        libraryService.updateProgress(user, item.getId(), LibraryProgressStatus.WANT_TO_READ);
+        libraryService.registerClick(item.getId());
+        libraryService.registerClick(item.getId());
+
+        List<LibraryItemResponseDTO> catalog = libraryService.listCatalog(user);
+        assertEquals(1, catalog.size());
+        assertEquals(LibraryProgressStatus.WANT_TO_READ, catalog.getFirst().userStatus());
+        assertTrue(catalog.getFirst().recommendedForCurrentLevel());
+
+        LibraryItem reloaded = libraryItemRepository.findById(item.getId()).orElseThrow();
+        assertEquals(2L, reloaded.getClickCount());
+
+        libraryService.updateProgress(user, item.getId(), LibraryProgressStatus.NONE);
+        assertEquals(LibraryProgressStatus.NONE, libraryService.listCatalog(user).getFirst().userStatus());
     }
 }
