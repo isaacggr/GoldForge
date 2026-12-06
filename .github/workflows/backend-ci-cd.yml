@@ -30,9 +30,70 @@ jobs:
       - name: Executar Suíte de Testes
         run: chmod +x mvnw && ./mvnw test -B
 
+  validate-flyway-mysql:
+    name: Validar Migrations Flyway em MySQL 8
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: finance_ci_db
+          MYSQL_USER: ci_user
+          MYSQL_PASSWORD: ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -u root -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout do Repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Compilar e Validar Flyway V1..V19 + Hibernate Validate em MySQL 8
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_NAME: finance_ci_db
+          DB_USER: ci_user
+          DB_PASSWORD: ci_password
+          JWT_SECRET: ci-validation-secret-key-with-more-than-256-bits-for-hs256
+        run: |
+          chmod +x mvnw
+          ./mvnw package -DskipTests -B
+          java -jar target/*.jar --spring.task.scheduling.enabled=false > /tmp/ci-boot.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+              echo "✅ Flyway + Hibernate validate aprovados em MySQL 8!"
+              kill $APP_PID && wait $APP_PID || true
+              exit 0
+            fi
+            if ! kill -0 $APP_PID 2>/dev/null; then
+              echo "❌ Falha na inicialização / Flyway / Hibernate:"
+              cat /tmp/ci-boot.log
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "❌ Timeout aguardando API ficar UP:"
+          cat /tmp/ci-boot.log
+          kill $APP_PID || true
+          exit 1
+
   publish-image:
     name: Build & Push Imagem Docker para GHCR
-    needs: test
+    needs: [test, validate-flyway-mysql]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

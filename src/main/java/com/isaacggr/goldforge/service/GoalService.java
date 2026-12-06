@@ -293,7 +293,7 @@ public class GoalService {
 
         Goal goal = contribution.getGoal();
         if (contribution.getType() == GoalContributionType.WITHDRAWAL) {
-            goal.applyContribution(contribution.getAmount());
+            goal.revertWithdrawal(contribution.getAmount());
         } else {
             goal.revertContribution(contribution.getAmount());
         }

@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import com.isaacggr.goldforge.domain.enums.TransactionType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -64,10 +66,10 @@ public class Transaction {
     private String description;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     // =========================
     // CONSTRUTORES
@@ -121,21 +123,21 @@ public class Transaction {
         this.totalInstallments = totalInstallments;
         this.goal = goal;
         this.goalContributionId = goalContributionId;
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     // =========================

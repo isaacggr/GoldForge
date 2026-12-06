@@ -25,7 +25,7 @@ import java.util.UUID;
 @RequestMapping
 @RequiredArgsConstructor
 @Tag(name = "Gamificação & Quests", description = "Endpoints de progressão RPG, níveis, streaks de disciplina e missões financeiras (FinanGame)")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "Bearer Authentication")
 public class GamificationController {
 
     private final GamificationService gamificationService;

@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserGameProfile;
 import com.isaacggr.goldforge.domain.entity.UserQuest;
@@ -55,7 +56,7 @@ public class GamificationService {
     @Transactional
     public GameProfileResponseDTO getProfile(User user) {
         UserGameProfile profile = getOrCreateProfile(user);
-        LocalDate today = LocalDate.now(ZONE_SP);
+        LocalDate today = AppTime.today();
         return GameProfileResponseDTO.fromEntity(profile, today);
     }
 
@@ -66,7 +67,7 @@ public class GamificationService {
     @Transactional
     public ClaimQuestResponseDTO performDailyCheckin(User user) {
         UserGameProfile profile = getOrCreateProfileForUpdate(user);
-        LocalDate today = LocalDate.now(ZONE_SP);
+        LocalDate today = AppTime.today();
 
         boolean newCheckin = profile.recordCheckin(today);
         int xpGained = 0;
@@ -113,7 +114,7 @@ public class GamificationService {
         ensureActiveQuests(user);
         evaluateAutomaticQuests(user);
 
-        List<String> activePeriodKeys = activePeriodKeysFor(LocalDate.now(ZONE_SP));
+        List<String> activePeriodKeys = activePeriodKeysFor(AppTime.today());
         return questRepository.findByUserIdAndPeriodKeyInOrderByCreatedAtDesc(user.getId(), activePeriodKeys)
                 .stream()
                 .map(QuestResponseDTO::fromEntity)
@@ -155,7 +156,10 @@ public class GamificationService {
      */
     @Transactional
     public void ensureActiveQuests(User user) {
-        LocalDate today = LocalDate.now(ZONE_SP);
+        // Serializa criação de quests na virada de dia/semana pelo lock pessimista do perfil (quando já existe)
+        gameProfileRepository.findByUserIdForUpdate(user.getId());
+
+        LocalDate today = AppTime.today();
         String dailyKey = today.toString();
         LocalDateTime endOfDay = today.atTime(LocalTime.MAX);
 
@@ -178,7 +182,7 @@ public class GamificationService {
                 15, 1, dailyKey, endOfDay);
 
         addQuestIfAbsent(toCreate, existingKeys, user, "NO_SPEND_DAY", QuestCategory.DAILY,
-                "Escudo de Gasto Zero", "Passe o dia sem despesas registradas e proteja seu dinheiro.",
+                "Escudo de Gasto Zero", "Feche o dia anterior inteiro sem despesas registradas para proteger seu saldo.",
                 30, 1, dailyKey, endOfDay);
 
         // 2. Quests Semanais
@@ -237,20 +241,27 @@ public class GamificationService {
      */
     @Transactional
     public void evaluateAutomaticQuests(User user) {
-        LocalDate today = LocalDate.now(ZONE_SP);
+        LocalDate today = AppTime.today();
+        LocalDate yesterday = today.minusDays(1);
         String dailyKey = today.toString();
 
-        // 1. Avalia o Dia de Gasto Zero (se não houver despesas registradas com data de hoje)
-        questRepository.findByUserIdAndQuestCodeAndPeriodKey(user.getId(), "NO_SPEND_DAY", dailyKey)
-                .filter(q -> q.getStatus() == QuestStatus.IN_PROGRESS)
-                .ifPresent(quest -> {
-                    boolean hasExpensesToday = transactionRepository.existsByUserIdAndDateAndType(
-                            user.getId(), today, com.isaacggr.goldforge.domain.enums.TransactionType.EXPENSE);
-                    if (!hasExpensesToday) {
-                        quest.incrementProgress(1);
-                        questRepository.save(quest);
-                    }
-                });
+        // Avalia o Escudo de Gasto Zero somente após o encerramento do dia anterior (evita conclusão às 00:01)
+        // Contas criadas hoje ainda não possuem um dia anterior encerrado.
+        boolean accountExistedYesterday = user.getCreatedAt() == null
+                || user.getCreatedAt().toLocalDate().isBefore(today);
+
+        if (accountExistedYesterday) {
+            questRepository.findByUserIdAndQuestCodeAndPeriodKey(user.getId(), "NO_SPEND_DAY", dailyKey)
+                    .filter(q -> q.getStatus() == QuestStatus.IN_PROGRESS)
+                    .ifPresent(quest -> {
+                        boolean hasExpensesYesterday = transactionRepository.existsByUserIdAndDateAndType(
+                                user.getId(), yesterday, com.isaacggr.goldforge.domain.enums.TransactionType.EXPENSE);
+                        if (!hasExpensesYesterday) {
+                            quest.incrementProgress(1);
+                            questRepository.save(quest);
+                        }
+                    });
+        }
     }
 
     /**
@@ -260,7 +271,7 @@ public class GamificationService {
     public void onGoalContribution(User user, BigDecimal totalSavedInGoals, boolean isGoalFullyCompleted) {
         ensureActiveQuests(user);
 
-        LocalDate today = LocalDate.now(ZONE_SP);
+        LocalDate today = AppTime.today();
         int weekNumber = today.get(WeekFields.ISO.weekOfWeekBasedYear());
         int year = today.get(WeekFields.ISO.weekBasedYear());
         String weeklyKey = String.format("%d-W%02d", year, weekNumber);

@@ -2,6 +2,7 @@ package com.isaacggr.goldforge.service;
 
 import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
+import com.isaacggr.goldforge.domain.entity.UserGameProfile;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.entity.VerificationToken;
 import com.isaacggr.goldforge.domain.enums.TokenType;
@@ -15,6 +16,7 @@ import com.isaacggr.goldforge.dto.auth.VerifyEmailRequestDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.exception.ForbiddenException;
 import com.isaacggr.goldforge.exception.UnauthorizedException;
+import com.isaacggr.goldforge.repository.UserGameProfileRepository;
 import com.isaacggr.goldforge.repository.UserNotificationPreferenceRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -25,9 +27,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -39,6 +43,7 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final UserNotificationPreferenceRepository preferenceRepository;
+    private final UserGameProfileRepository gameProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final VerificationTokenService verificationTokenService;
@@ -60,12 +65,13 @@ public class AuthService {
         this(
                 userRepository,
                 preferenceRepository,
+                Optional.empty(),
                 passwordEncoder,
                 tokenService,
                 verificationTokenService,
                 emailService,
                 googleTokenVerifierService,
-                null,
+                Optional.empty(),
                 expirationMillis
         );
     }
@@ -74,6 +80,7 @@ public class AuthService {
     public AuthService(
             UserRepository userRepository,
             UserNotificationPreferenceRepository preferenceRepository,
+            Optional<UserGameProfileRepository> gameProfileRepository,
             PasswordEncoder passwordEncoder,
             TokenService tokenService,
             VerificationTokenService verificationTokenService,
@@ -84,6 +91,7 @@ public class AuthService {
     ) {
         this.userRepository = userRepository;
         this.preferenceRepository = preferenceRepository;
+        this.gameProfileRepository = gameProfileRepository != null ? gameProfileRepository.orElse(null) : null;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.verificationTokenService = verificationTokenService;
@@ -97,7 +105,8 @@ public class AuthService {
 
     @Transactional
     public AuthenticatedSession login(LoginRequestDTO dto) {
-        User user = userRepository.findByEmail(dto.email())
+        String normalizedEmail = normalizeEmail(dto.email());
+        User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new UnauthorizedException("Credenciais inválidas"));
 
         if (!passwordEncoder.matches(dto.password(), user.getPasswordHash())) {
@@ -191,6 +200,9 @@ public class AuthService {
             user.verifyEmail();
             user = userRepository.save(user);
             preferenceRepository.save(UserNotificationPreference.defaultFor(user));
+            if (gameProfileRepository != null) {
+                gameProfileRepository.save(new UserGameProfile(user));
+            }
             log.info("🌐 [GOOGLE AUTH] Nova conta criada com sucesso via Google com ID [{}]", user.getId());
         }
 
@@ -199,6 +211,17 @@ public class AuthService {
                 ? LoginResponseDTO.reactivated(expirationMillis)
                 : LoginResponseDTO.of(expirationMillis);
         return new AuthenticatedSession(token, response);
+    }
+
+    @Transactional
+    public void logout(User authenticatedUser) {
+        if (authenticatedUser == null || authenticatedUser.getId() == null) {
+            return;
+        }
+        userRepository.findByIdAndDeletedFalse(authenticatedUser.getId()).ifPresent(user -> {
+            user.revokeTokens();
+            userRepository.save(user);
+        });
     }
 
     private AuthenticatedSession executeInWriteTransaction(Supplier<AuthenticatedSession> action) {
@@ -214,7 +237,7 @@ public class AuthService {
     @Transactional(noRollbackFor = BusinessException.class)
     public void verifyEmail(VerifyEmailRequestDTO dto) {
         VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
-                dto.email(),
+                normalizeEmail(dto.email()),
                 dto.code(),
                 TokenType.EMAIL_VERIFICATION
         );
@@ -228,12 +251,19 @@ public class AuthService {
     // ==========================================
     @Transactional
     public void resendVerificationEmail(String email) {
-        userRepository.findByEmail(email)
+        String normalizedEmail = normalizeEmail(email);
+        if (normalizedEmail.isEmpty()) {
+            return;
+        }
+        userRepository.findByEmail(normalizedEmail)
                 .filter(User::isActive)
                 .ifPresent(user -> {
                     if (!user.isEmailVerified()) {
                         VerificationToken token = verificationTokenService.createEmailVerificationToken(user);
-                        emailService.sendVerificationEmail(user.getEmail(), user.getName(), token.getToken());
+                        String targetEmail = user.getEmail();
+                        String targetName = user.getName();
+                        String code = token.getToken();
+                        runAfterCommit(() -> emailService.sendVerificationEmail(targetEmail, targetName, code));
                     }
                 });
     }
@@ -243,11 +273,14 @@ public class AuthService {
     // ==========================================
     @Transactional
     public void forgotPassword(ForgotPasswordRequestDTO dto) {
-        userRepository.findByEmail(dto.email())
+        userRepository.findByEmail(normalizeEmail(dto.email()))
                 .filter(User::isActive)
                 .ifPresent(user -> {
                     VerificationToken token = verificationTokenService.createPasswordResetToken(user);
-                    emailService.sendPasswordResetEmail(user.getEmail(), user.getName(), token.getToken());
+                    String targetEmail = user.getEmail();
+                    String targetName = user.getName();
+                    String code = token.getToken();
+                    runAfterCommit(() -> emailService.sendPasswordResetEmail(targetEmail, targetName, code));
                 });
     }
 
@@ -257,13 +290,30 @@ public class AuthService {
     @Transactional(noRollbackFor = BusinessException.class)
     public void resetPassword(ResetPasswordRequestDTO dto) {
         VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
-                dto.email(),
+                normalizeEmail(dto.email()),
                 dto.code(),
                 TokenType.PASSWORD_RESET
         );
         User user = verificationToken.getUser();
         user.updatePassword(passwordEncoder.encode(dto.newPassword()));
         userRepository.save(user);
+    }
+
+    private static String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 }
 

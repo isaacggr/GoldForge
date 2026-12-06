@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.domain.entity;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import com.isaacggr.goldforge.domain.enums.GoalContributionType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -49,7 +51,7 @@ public class GoalContribution {
     private Transaction transaction;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     public GoalContribution(Goal goal, BigDecimal amount, LocalDate contributionDate, String note) {
         this(goal, amount, contributionDate, note, GoalContributionType.CONTRIBUTION, null);
@@ -73,7 +75,7 @@ public class GoalContribution {
         this.note = Goal.normalizeOptionalText(note);
         this.type = (type != null) ? type : GoalContributionType.CONTRIBUTION;
         this.transaction = transaction;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = AppTime.now();
     }
 
     public void attachTransaction(Transaction transaction) {
@@ -97,7 +99,7 @@ public class GoalContribution {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
     }
 }

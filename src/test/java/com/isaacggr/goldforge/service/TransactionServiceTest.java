@@ -1,5 +1,7 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
+
 import com.isaacggr.goldforge.domain.entity.Goal;
 import com.isaacggr.goldforge.domain.entity.GoalContribution;
 import com.isaacggr.goldforge.domain.entity.Transaction;
@@ -75,7 +77,7 @@ class TransactionServiceTest {
                 new BigDecimal("150.00"),
                 TransactionType.EXPENSE,
                 "ALIMENTACAO",
-                LocalDate.now(),
+                AppTime.today(),
                 "Almoço de negócios"
         );
         ReflectionTestUtils.setField(sampleTransaction, "id", transactionId);
@@ -91,7 +93,7 @@ class TransactionServiceTest {
                 new BigDecimal("150.00"),
                 TransactionType.EXPENSE,
                 "  pets e veterinario  ",
-                LocalDate.now(),
+                AppTime.today(),
                 "Vacina"
         );
 
@@ -110,7 +112,7 @@ class TransactionServiceTest {
                 new BigDecimal("100.00"),
                 TransactionType.INCOME,
                 "OUTROS",
-                LocalDate.now(),
+                AppTime.today(),
                 "Depósito"
         ));
 
@@ -120,7 +122,7 @@ class TransactionServiceTest {
                 new BigDecimal("100.00"),
                 TransactionType.INCOME,
                 "OUTROS",
-                LocalDate.now(),
+                AppTime.today(),
                 "Depósito"
         ));
     }
@@ -133,7 +135,7 @@ class TransactionServiceTest {
                 BigDecimal.ZERO,
                 TransactionType.INCOME,
                 "OUTROS",
-                LocalDate.now(),
+                AppTime.today(),
                 "Depósito"
         ));
 
@@ -142,7 +144,7 @@ class TransactionServiceTest {
                 new BigDecimal("-50.00"),
                 TransactionType.EXPENSE,
                 "ALIMENTACAO",
-                LocalDate.now(),
+                AppTime.today(),
                 "Despesa"
         ));
     }
@@ -183,8 +185,8 @@ class TransactionServiceTest {
         Page<Transaction> unfiltered = transactionService.listByUser(userId, pageable);
         Page<Transaction> filtered = transactionService.listByUser(
                 userId,
-                LocalDate.now().minusDays(5),
-                LocalDate.now(),
+                AppTime.today().minusDays(5),
+                AppTime.today(),
                 "ALIMENTACAO",
                 TransactionType.EXPENSE,
                 pageable
@@ -228,8 +230,8 @@ class TransactionServiceTest {
     @DisplayName("Deve lançar ConflictException quando data inicial for posterior à data final no filtro")
     void listByUser_ThrowsConflict_WhenStartDateIsAfterEndDate() {
         Pageable pageable = PageRequest.of(0, 10);
-        LocalDate start = LocalDate.now();
-        LocalDate end = LocalDate.now().minusDays(1);
+        LocalDate start = AppTime.today();
+        LocalDate end = AppTime.today().minusDays(1);
 
         assertThrows(ConflictException.class, () -> transactionService.listByUser(
                 userId,
@@ -258,7 +260,7 @@ class TransactionServiceTest {
         when(transactionRepository.findByIdAndUserId(transactionId, userId))
                 .thenReturn(Optional.of(sampleTransaction));
 
-        LocalDate newDate = LocalDate.now().plusDays(1);
+        LocalDate newDate = AppTime.today().plusDays(1);
         Transaction updated = transactionService.update(
                 transactionId,
                 userId,
@@ -289,7 +291,7 @@ class TransactionServiceTest {
                 new BigDecimal("100.00"),
                 TransactionType.EXPENSE,
                 "OUTROS",
-                LocalDate.now(),
+                AppTime.today(),
                 "Atualização"
         ));
     }
@@ -301,10 +303,10 @@ class TransactionServiceTest {
                 .thenReturn(Optional.of(sampleTransaction));
 
         assertThrows(ConflictException.class, () -> transactionService.update(
-                transactionId, userId, BigDecimal.ZERO, TransactionType.EXPENSE, "OUTROS", LocalDate.now(), "Atualização"
+                transactionId, userId, BigDecimal.ZERO, TransactionType.EXPENSE, "OUTROS", AppTime.today(), "Atualização"
         ));
         assertThrows(ConflictException.class, () -> transactionService.update(
-                transactionId, userId, new BigDecimal("-10.00"), TransactionType.EXPENSE, "OUTROS", LocalDate.now(), "Atualização"
+                transactionId, userId, new BigDecimal("-10.00"), TransactionType.EXPENSE, "OUTROS", AppTime.today(), "Atualização"
         ));
         assertThrows(ConflictException.class, () -> transactionService.update(
                 transactionId, userId, new BigDecimal("50.00"), TransactionType.EXPENSE, "OUTROS", null, "Atualização"
@@ -316,13 +318,13 @@ class TransactionServiceTest {
     void update_ThrowsConflict_WhenChangingTypeOfGoalLinkedTransaction() {
         Goal goal = new Goal(sampleUser, "Reserva", null, new BigDecimal("2000.00"), null, true);
         Transaction savingsTx = new Transaction(
-                sampleUser, new BigDecimal("300.00"), TransactionType.SAVINGS, "METAS", LocalDate.now(), "Aporte",
+                sampleUser, new BigDecimal("300.00"), TransactionType.SAVINGS, "METAS", AppTime.today(), "Aporte",
                 null, null, null, goal, UUID.randomUUID()
         );
         when(transactionRepository.findByIdAndUserId(transactionId, userId)).thenReturn(Optional.of(savingsTx));
 
         ConflictException ex = assertThrows(ConflictException.class, () -> transactionService.update(
-                transactionId, userId, new BigDecimal("300.00"), TransactionType.INCOME, "METAS", LocalDate.now(), "Aporte"
+                transactionId, userId, new BigDecimal("300.00"), TransactionType.INCOME, "METAS", AppTime.today(), "Aporte"
         ));
         assertTrue(ex.getMessage().contains("Não é possível alterar o tipo"));
         verify(goalRepository, never()).save(any());
@@ -336,16 +338,16 @@ class TransactionServiceTest {
         goal.applyWithdrawal(new BigDecimal("400.00")); // restam 100.00 na meta
 
         Transaction withdrawalTx = new Transaction(
-                sampleUser, new BigDecimal("400.00"), TransactionType.INCOME, "RESGATE DE META", LocalDate.now(), "Resgate",
+                sampleUser, new BigDecimal("400.00"), TransactionType.INCOME, "RESGATE DE META", AppTime.today(), "Resgate",
                 null, null, null, goal, UUID.randomUUID()
         );
-        GoalContribution gc = new GoalContribution(goal, new BigDecimal("400.00"), LocalDate.now(), "Saque", GoalContributionType.WITHDRAWAL, withdrawalTx);
+        GoalContribution gc = new GoalContribution(goal, new BigDecimal("400.00"), AppTime.today(), "Saque", GoalContributionType.WITHDRAWAL, withdrawalTx);
 
         when(transactionRepository.findByIdAndUserId(transactionId, userId)).thenReturn(Optional.of(withdrawalTx));
         when(goalContributionRepository.findByTransactionId(transactionId)).thenReturn(Optional.of(gc));
 
         assertThrows(ConflictException.class, () -> transactionService.update(
-                transactionId, userId, new BigDecimal("600.00"), TransactionType.INCOME, "RESGATE DE META", LocalDate.now(), "Resgate"
+                transactionId, userId, new BigDecimal("600.00"), TransactionType.INCOME, "RESGATE DE META", AppTime.today(), "Resgate"
         ));
         verify(goalRepository, never()).save(any());
     }

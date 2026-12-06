@@ -1,5 +1,6 @@
 package com.isaacggr.goldforge.service;
 
+import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.Bill;
 import com.isaacggr.goldforge.domain.entity.Budget;
 import com.isaacggr.goldforge.domain.entity.Goal;
@@ -11,38 +12,63 @@ import com.isaacggr.goldforge.dto.common.PageResponseDTO;
 import com.isaacggr.goldforge.dto.notification.NotificationResponseDTO;
 import com.isaacggr.goldforge.exception.NotFoundException;
 import com.isaacggr.goldforge.repository.NotificationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 @Transactional
 public class NotificationService {
 
+    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final Locale PT_BR = Locale.of("pt", "BR");
 
     private final NotificationRepository notificationRepository;
     private final NotificationPreferenceService preferenceService;
+    private final TransactionTemplate requiresNewTemplate;
 
     public NotificationService(
             NotificationRepository notificationRepository,
             NotificationPreferenceService preferenceService
     ) {
+        this(notificationRepository, preferenceService, Optional.empty());
+    }
+
+    @Autowired
+    public NotificationService(
+            NotificationRepository notificationRepository,
+            NotificationPreferenceService preferenceService,
+            Optional<PlatformTransactionManager> transactionManager
+    ) {
         this.notificationRepository = notificationRepository;
         this.preferenceService = preferenceService;
+        if (transactionManager != null && transactionManager.isPresent()) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager.get());
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTemplate = template;
+        } else {
+            this.requiresNewTemplate = null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -74,7 +100,7 @@ public class NotificationService {
     }
 
     public NotificationResponseDTO.ReadAllResult markAllAsRead(UUID userId) {
-        int updatedCount = notificationRepository.markAllAsReadByUserId(userId, LocalDateTime.now());
+        int updatedCount = notificationRepository.markAllAsReadByUserId(userId, AppTime.now());
         return new NotificationResponseDTO.ReadAllResult(updatedCount);
     }
 
@@ -229,7 +255,16 @@ public class NotificationService {
                 referenceId,
                 dedupKey
         );
-        notificationRepository.save(notification);
+        try {
+            if (requiresNewTemplate != null) {
+                requiresNewTemplate.executeWithoutResult(status -> notificationRepository.saveAndFlush(notification));
+            } else {
+                notificationRepository.save(notification);
+            }
+        } catch (DataIntegrityViolationException ex) {
+            // Colisão concorrente de dedupKey não deve derrubar a transação financeira principal do usuário
+            log.debug("Notificação duplicada ignorada (dedupKey={}): {}", dedupKey, ex.getMessage());
+        }
     }
 
     private Notification findOwnedNotification(UUID notificationId, UUID userId) {

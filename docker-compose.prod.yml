@@ -27,14 +27,15 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
     volumes:
       - goldforge_mysql_data:/var/lib/mysql
-    # Ajuste fino para hardware de 4GB RAM sem perder integridade UTF-8
+    # Ajuste fino para hardware de 4GB RAM sem perder integridade UTF-8 (--performance-schema=OFF economiza ~200-400MB RAM)
     command: >
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
       --innodb-buffer-pool-size=256M
       --max-connections=50
+      --performance-schema=OFF
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -u root"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -68,7 +69,8 @@ services:
       start_period: 30s
 
   watchtower:
-    image: containrrr/watchtower:latest
+    # Fork mantido compatível com Docker Engine 29+ (API >= 1.44)
+    image: nickfedor/watchtower:latest
     container_name: goldforge-watchtower
     restart: unless-stopped
     mem_limit: 64m
@@ -83,8 +85,8 @@ services:
       TZ: America/Sao_Paulo
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      # Necessário apenas se o pacote no GHCR for privado (login feito via `docker login ghcr.io`)
-      - ${HOME}/.docker/config.json:/config.json:ro
+      # Descomente a linha abaixo APENAS se o pacote no GHCR for privado (e ~/.docker/config.json já existir no host)
+      # - ${HOME}/.docker/config.json:/config.json:ro
 
 volumes:
   goldforge_mysql_data:

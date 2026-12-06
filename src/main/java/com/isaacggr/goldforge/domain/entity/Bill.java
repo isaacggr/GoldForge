@@ -88,10 +88,10 @@ public class Bill {
     private Integer totalInstallments;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = AppTime.now();
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = AppTime.now();
 
     public Bill(
             User user,
@@ -136,14 +136,14 @@ public class Bill {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = AppTime.now();
         }
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = AppTime.now();
     }
 
     public void update(
@@ -165,8 +165,15 @@ public class Bill {
 
     public void markAsPaid(LocalDate paidDate, UUID paidTransactionId) {
         this.status = BillStatus.PAID;
-        this.paidAt = (paidDate != null) ? paidDate : LocalDate.now(DEFAULT_ZONE);
+        this.paidAt = (paidDate != null) ? paidDate : com.isaacggr.goldforge.domain.AppTime.today();
         this.paidTransactionId = paidTransactionId;
+    }
+
+    public void reopenAsPending() {
+        this.status = BillStatus.PENDING;
+        this.paidAt = null;
+        this.paidTransactionId = null;
+        this.updatedAt = com.isaacggr.goldforge.domain.AppTime.now();
     }
 
     public boolean isPaid() {

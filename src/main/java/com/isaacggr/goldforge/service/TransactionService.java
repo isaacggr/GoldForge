@@ -7,10 +7,12 @@ import com.isaacggr.goldforge.domain.enums.GoalContributionType;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
 import com.isaacggr.goldforge.exception.ConflictException;
 import com.isaacggr.goldforge.exception.NotFoundException;
+import com.isaacggr.goldforge.repository.BillRepository;
 import com.isaacggr.goldforge.repository.GoalContributionRepository;
 import com.isaacggr.goldforge.repository.GoalRepository;
 import com.isaacggr.goldforge.repository.TransactionRepository;
 import com.isaacggr.goldforge.repository.specification.TransactionSpecification;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,6 +35,7 @@ public class TransactionService {
     private final BudgetAlertEvaluator budgetAlertEvaluator;
     private final GoalContributionRepository goalContributionRepository;
     private final GoalRepository goalRepository;
+    private final BillRepository billRepository;
 
     public TransactionService(
             TransactionRepository transactionRepository,
@@ -40,10 +43,22 @@ public class TransactionService {
             GoalContributionRepository goalContributionRepository,
             GoalRepository goalRepository
     ) {
+        this(transactionRepository, budgetAlertEvaluator, goalContributionRepository, goalRepository, null);
+    }
+
+    @Autowired
+    public TransactionService(
+            TransactionRepository transactionRepository,
+            BudgetAlertEvaluator budgetAlertEvaluator,
+            GoalContributionRepository goalContributionRepository,
+            GoalRepository goalRepository,
+            BillRepository billRepository
+    ) {
         this.transactionRepository = transactionRepository;
         this.budgetAlertEvaluator = budgetAlertEvaluator;
         this.goalContributionRepository = goalContributionRepository;
         this.goalRepository = goalRepository;
+        this.billRepository = billRepository;
     }
 
     // ======================
@@ -97,6 +112,10 @@ public class TransactionService {
 
         if (date == null) {
             throw new ConflictException("Data da transação é obrigatória");
+        }
+
+        if (type == TransactionType.SAVINGS && goal == null) {
+            throw new ConflictException("Aportes (SAVINGS) devem ser registrados diretamente em uma meta");
         }
 
         Transaction transaction = new Transaction(
@@ -211,6 +230,9 @@ public class TransactionService {
         }
 
         TransactionType effectiveType = type != null ? type : transaction.getType();
+        if (effectiveType == TransactionType.SAVINGS && transaction.getGoal() == null) {
+            throw new ConflictException("Aportes (SAVINGS) devem estar vinculados a uma meta");
+        }
         if (transaction.getGoal() != null) {
             if (effectiveType != transaction.getType()) {
                 throw new ConflictException("Não é possível alterar o tipo de uma transação vinculada a uma meta");
@@ -227,7 +249,7 @@ public class TransactionService {
                             }
                             goal.applyWithdrawal(diff);
                         } else {
-                            goal.applyContribution(diff.abs());
+                            goal.revertWithdrawal(diff.abs());
                         }
                     } else {
                         if (diff.compareTo(BigDecimal.ZERO) > 0) {
@@ -259,13 +281,20 @@ public class TransactionService {
         goalContributionRepository.findByTransactionId(transactionId).ifPresent(gc -> {
             Goal goal = gc.getGoal();
             if (gc.getType() == GoalContributionType.WITHDRAWAL) {
-                goal.applyContribution(gc.getAmount());
+                goal.revertWithdrawal(gc.getAmount());
             } else {
                 goal.revertContribution(gc.getAmount());
             }
             goalRepository.save(goal);
             goalContributionRepository.delete(gc);
         });
+
+        if (billRepository != null) {
+            billRepository.findByPaidTransactionIdAndUserId(transactionId, userId).ifPresent(bill -> {
+                bill.reopenAsPending();
+                billRepository.save(bill);
+            });
+        }
 
         transactionRepository.delete(transaction);
     }

@@ -19,6 +19,8 @@ public class RateLimitProperties {
     private int reportEmailMaxRequests = 5;
     private int installmentCreateMaxRequests = 15;
     private int dataExportMaxRequests = 2;
+    private int passwordChangeMaxRequests = 5;
+    private int libraryClickMaxRequests = 30;
 
     public boolean isEnabled() {
         return enabled;
@@ -98,5 +100,21 @@ public class RateLimitProperties {
 
     public void setDataExportMaxRequests(int dataExportMaxRequests) {
         this.dataExportMaxRequests = Math.max(1, dataExportMaxRequests);
+    }
+
+    public int getPasswordChangeMaxRequests() {
+        return passwordChangeMaxRequests;
+    }
+
+    public void setPasswordChangeMaxRequests(int passwordChangeMaxRequests) {
+        this.passwordChangeMaxRequests = Math.max(1, passwordChangeMaxRequests);
+    }
+
+    public int getLibraryClickMaxRequests() {
+        return libraryClickMaxRequests;
+    }
+
+    public void setLibraryClickMaxRequests(int libraryClickMaxRequests) {
+        this.libraryClickMaxRequests = Math.max(1, libraryClickMaxRequests);
     }
 }

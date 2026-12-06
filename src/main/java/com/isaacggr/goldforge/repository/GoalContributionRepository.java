@@ -19,4 +19,7 @@ public interface GoalContributionRepository extends JpaRepository<GoalContributi
 
     @Query("SELECT gc FROM GoalContribution gc WHERE gc.transaction.id = :transactionId")
     Optional<GoalContribution> findByTransactionId(@Param("transactionId") UUID transactionId);
+
+    @Query("SELECT gc FROM GoalContribution gc JOIN FETCH gc.goal WHERE gc.goal.user.id = :userId ORDER BY gc.contributionDate DESC, gc.createdAt DESC")
+    List<GoalContribution> findByGoalUserIdOrderByContributionDateDescCreatedAtDesc(@Param("userId") UUID userId);
 }
