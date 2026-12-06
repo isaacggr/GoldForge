@@ -4,11 +4,13 @@ import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.repository.BillRepository;
 import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.InstallmentGroupRepository;
+import com.isaacggr.goldforge.repository.LibraryItemRepository;
 import com.isaacggr.goldforge.repository.BudgetRepository;
 import com.isaacggr.goldforge.repository.GoalContributionRepository;
 import com.isaacggr.goldforge.repository.GoalRepository;
 import com.isaacggr.goldforge.repository.NotificationRepository;
 import com.isaacggr.goldforge.repository.TransactionRepository;
+import com.isaacggr.goldforge.repository.UserLibraryProgressRepository;
 import com.isaacggr.goldforge.repository.UserNotificationPreferenceRepository;
 import com.isaacggr.goldforge.repository.UserGameProfileRepository;
 import com.isaacggr.goldforge.repository.UserQuestRepository;
@@ -90,6 +92,12 @@ public abstract class AbstractWebIntegrationTest {
 
     @MockitoBean
     protected CronEmailDispatchRepository cronEmailDispatchRepository;
+
+    @MockitoBean
+    protected LibraryItemRepository libraryItemRepository;
+
+    @MockitoBean
+    protected UserLibraryProgressRepository userLibraryProgressRepository;
 
     @MockitoBean
     protected JavaMailSender mailSender;

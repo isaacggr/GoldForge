@@ -94,6 +94,8 @@ springdoc:
 
 app:
   url: ${APP_URL:http://localhost:8080}
+  library:
+    amazon-affiliate-tag: ${AMAZON_AFFILIATE_TAG:}
   google:
     client-id: ${GOOGLE_CLIENT_ID:895347964168-sfcf2qha4g44nee45nqb3qf36a2bd2li.apps.googleusercontent.com}
   cookie:
