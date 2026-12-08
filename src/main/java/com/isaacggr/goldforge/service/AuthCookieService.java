@@ -16,6 +16,11 @@ public class AuthCookieService {
     private final AuthCookieProperties properties;
 
     public AuthCookieService(AuthCookieProperties properties) {
+        if ("None".equalsIgnoreCase(properties.getSameSite()) && !properties.isSecure()) {
+            throw new IllegalStateException(
+                    "COOKIE_SAME_SITE=None exige COOKIE_SECURE=true para evitar rejeição pelos navegadores e exposição do cookie."
+            );
+        }
         this.properties = properties;
     }
 

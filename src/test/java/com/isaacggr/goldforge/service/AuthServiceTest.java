@@ -155,12 +155,15 @@ class AuthServiceTest {
     @DisplayName("Deve confirmar o e-mail com sucesso e ativar a conta")
     void verifyEmail_Success() {
         User pendingUser = new User("Ativacao", "ativacao@example.com", "encodedPassword123");
+        UUID pendingUserId = UUID.randomUUID();
+        ReflectionTestUtils.setField(pendingUser, "id", pendingUserId);
         assertFalse(pendingUser.isEmailVerified());
 
-        VerificationToken token = new VerificationToken(pendingUser, "123456", TokenType.EMAIL_VERIFICATION, AppTime.now().plusHours(24));
         VerifyEmailRequestDTO dto = new VerifyEmailRequestDTO("ativacao@example.com", "123456");
 
-        when(verificationTokenService.validateTokenWithEmail("ativacao@example.com", "123456", TokenType.EMAIL_VERIFICATION)).thenReturn(token);
+        when(verificationTokenService.validateTokenWithEmailForUserId("ativacao@example.com", "123456", TokenType.EMAIL_VERIFICATION))
+                .thenReturn(pendingUserId);
+        when(userRepository.findById(pendingUserId)).thenReturn(Optional.of(pendingUser));
 
         authService.verifyEmail(dto);
 
@@ -169,13 +172,14 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("Deve lançar UnauthorizedException para usuário inexistente ou senha incorreta")
+    @DisplayName("Deve lançar UnauthorizedException para usuário inexistente (mitigando timing oracle) ou senha incorreta")
     void login_ThrowsUnauthorized_WhenCredentialsInvalid() {
         LoginRequestDTO unknownUser = new LoginRequestDTO("notfound@example.com", "password");
         when(userRepository.findByEmail(unknownUser.email())).thenReturn(Optional.empty());
 
         UnauthorizedException notFoundEx = assertThrows(UnauthorizedException.class, () -> authService.login(unknownUser));
         assertEquals("Credenciais inválidas", notFoundEx.getMessage());
+        verify(passwordEncoder).matches(eq("password"), contains("$argon2id$"));
 
         LoginRequestDTO wrongPass = new LoginRequestDTO("isaac@example.com", "wrongPassword");
         when(userRepository.findByEmail(wrongPass.email())).thenReturn(Optional.of(sampleUser));
@@ -264,9 +268,10 @@ class AuthServiceTest {
     @DisplayName("Deve redefinir senha com sucesso quando código e e-mail forem válidos")
     void resetPassword_Success() {
         ResetPasswordRequestDTO dto = new ResetPasswordRequestDTO("isaac@example.com", "654321", "NovaSenhaForte123!");
-        VerificationToken token = new VerificationToken(sampleUser, "654321", TokenType.PASSWORD_RESET, AppTime.now().plusMinutes(30));
 
-        when(verificationTokenService.validateTokenWithEmail("isaac@example.com", "654321", TokenType.PASSWORD_RESET)).thenReturn(token);
+        when(verificationTokenService.validateTokenWithEmailForUserId("isaac@example.com", "654321", TokenType.PASSWORD_RESET))
+                .thenReturn(sampleUser.getId());
+        when(userRepository.findById(sampleUser.getId())).thenReturn(Optional.of(sampleUser));
         when(passwordEncoder.encode("NovaSenhaForte123!")).thenReturn("newBcryptHash123");
 
         authService.resetPassword(dto);
@@ -280,7 +285,7 @@ class AuthServiceTest {
     void resetPassword_ThrowsBusinessException_WhenTokenInvalidOrLocked() {
         ResetPasswordRequestDTO dto = new ResetPasswordRequestDTO("isaac@example.com", "000000", "NovaSenhaForte123!");
 
-        when(verificationTokenService.validateTokenWithEmail("isaac@example.com", "000000", TokenType.PASSWORD_RESET))
+        when(verificationTokenService.validateTokenWithEmailForUserId("isaac@example.com", "000000", TokenType.PASSWORD_RESET))
                 .thenThrow(new BusinessException("Código incorreto. Tentativas restantes: 4"));
 
         BusinessException exception = assertThrows(

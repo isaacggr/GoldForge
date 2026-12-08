@@ -117,18 +117,25 @@ class SecurityConfigTest extends AbstractWebIntegrationTest {
         assertNotNull(corsConfig);
         assertEquals(
                 List.of("http://localhost:5174", "https://finangame.vercel.app"),
-                corsConfig.getAllowedOriginPatterns()
+                corsConfig.getAllowedOrigins()
+        );
+
+        SecurityConfig wildcardConfig = new SecurityConfig(null, null, "https://*.vercel.app");
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                wildcardConfig::corsConfigurationSource
         );
     }
 
     @Test
-    @DisplayName("Deve expor /actuator/health publicamente e manter demais endpoints do actuator protegidos")
+    @DisplayName("Deve expor /actuator/health publicamente com headers de segurança incluindo CSP e manter demais endpoints protegidos")
     void shouldExposeOnlyHealthEndpointPublicly() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Frame-Options", "DENY"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+                .andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
                 .andExpect(jsonPath("$.status").value("UP"));
 
         mockMvc.perform(get("/actuator/env"))
@@ -373,6 +380,32 @@ class SecurityConfigTest extends AbstractWebIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
+
+        // Fail-closed CSRF: mutação via cookie sem Origin e sem Referer também deve ser bloqueada com 403
+        mockMvc.perform(post("/transactions")
+                        .cookie(new Cookie("goldforge_access_token", jwt))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        // Fallback via Referer confiável permite prosseguir (aqui retorna 400 pela validação do payload vazio)
+        mockMvc.perform(post("/transactions")
+                        .cookie(new Cookie("goldforge_access_token", jwt))
+                        .header(HttpHeaders.REFERER, "http://localhost:5173/transactions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // POST /auth/resend-code aceita e-mail no corpo JSON (sem expor PII na query string)
+        when(userRepository.findByEmail("reenvio@example.com")).thenReturn(Optional.empty());
+        mockMvc.perform(post("/auth/resend-code")
+                        .with(req -> {
+                            req.setRemoteAddr("198.51.100.78");
+                            return req;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"reenvio@example.com\"}"))
+                .andExpect(status().isOk());
 
         String oversizedBody = "{\"email\":\"a@b.com\",\"password\":\"" + "x".repeat(17_000) + "\"}";
         mockMvc.perform(post("/auth/login")

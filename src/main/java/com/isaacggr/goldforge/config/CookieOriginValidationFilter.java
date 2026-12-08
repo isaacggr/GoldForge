@@ -13,13 +13,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Proteção adicional contra CSRF para requisições mutáveis autenticadas via Cookie HTTP-Only:
- * valida que o header Origin (quando enviado pelo navegador) pertence às origens confiáveis.
+ * Proteção CSRF fail-closed para requisições mutáveis autenticadas via Cookie HTTP-Only:
+ * exige header {@code Origin} (ou fallback {@code Referer}) válido e pertencente às origens confiáveis.
  */
 @Component
 public class CookieOriginValidationFilter extends OncePerRequestFilter {
@@ -49,23 +50,45 @@ public class CookieOriginValidationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         if (!SAFE_METHODS.contains(request.getMethod())
                 && Boolean.TRUE.equals(request.getAttribute(SecurityFilter.AUTH_VIA_COOKIE_ATTR))) {
-            String origin = request.getHeader(HttpHeaders.ORIGIN);
-            if (origin != null && !origin.isBlank()) {
-                String normalizedOrigin = origin.trim().replaceAll("/+$", "");
-                if (!allowedOrigins.contains(normalizedOrigin)) {
-                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                    response.setCharacterEncoding("UTF-8");
-                    ErrorResponse body = new ErrorResponse(
-                            HttpServletResponse.SC_FORBIDDEN,
-                            "Origem da requisição não autorizada para sessão via cookie."
-                    );
-                    response.getWriter().write(objectMapper.writeValueAsString(body));
-                    return;
-                }
+            String requestOrigin = resolveEffectiveOrigin(request);
+            if (requestOrigin == null || !allowedOrigins.contains(requestOrigin)) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.setCharacterEncoding("UTF-8");
+                ErrorResponse body = new ErrorResponse(
+                        HttpServletResponse.SC_FORBIDDEN,
+                        "Origem da requisição não autorizada para sessão via cookie."
+                );
+                response.getWriter().write(objectMapper.writeValueAsString(body));
+                return;
             }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private String resolveEffectiveOrigin(HttpServletRequest request) {
+        String origin = request.getHeader(HttpHeaders.ORIGIN);
+        if (origin != null && !origin.isBlank()) {
+            String normalized = origin.trim().replaceAll("/+$", "");
+            return "null".equalsIgnoreCase(normalized) ? null : normalized;
+        }
+
+        String referer = request.getHeader(HttpHeaders.REFERER);
+        if (referer == null || referer.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(referer.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            int port = uri.getPort();
+            return port > 0
+                    ? uri.getScheme() + "://" + uri.getHost() + ":" + port
+                    : uri.getScheme() + "://" + uri.getHost();
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 }

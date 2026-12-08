@@ -21,6 +21,7 @@ public class RateLimitProperties {
     private int dataExportMaxRequests = 2;
     private int passwordChangeMaxRequests = 5;
     private int libraryClickMaxRequests = 30;
+    private int authenticatedGeneralMaxRequests = 120;
 
     public boolean isEnabled() {
         return enabled;
@@ -116,5 +117,13 @@ public class RateLimitProperties {
 
     public void setLibraryClickMaxRequests(int libraryClickMaxRequests) {
         this.libraryClickMaxRequests = Math.max(1, libraryClickMaxRequests);
+    }
+
+    public int getAuthenticatedGeneralMaxRequests() {
+        return authenticatedGeneralMaxRequests;
+    }
+
+    public void setAuthenticatedGeneralMaxRequests(int authenticatedGeneralMaxRequests) {
+        this.authenticatedGeneralMaxRequests = Math.max(10, authenticatedGeneralMaxRequests);
     }
 }

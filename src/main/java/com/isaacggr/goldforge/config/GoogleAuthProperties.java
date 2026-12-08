@@ -8,15 +8,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.google")
 public class GoogleAuthProperties {
 
-    private String clientId = "895347964168-sfcf2qha4g44nee45nqb3qf36a2bd2li.apps.googleusercontent.com";
+    private String clientId = "";
 
     public String getClientId() {
         return clientId;
     }
 
     public void setClientId(String clientId) {
-        if (clientId != null && !clientId.isBlank()) {
-            this.clientId = clientId.trim();
-        }
+        this.clientId = clientId != null ? clientId.trim() : "";
     }
 }

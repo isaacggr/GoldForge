@@ -212,4 +212,20 @@ class GoogleTokenVerifierServiceTest {
         assertThrows(UnauthorizedException.class, () -> service.verifyCredentials(null));
         assertThrows(UnauthorizedException.class, () -> service.verifyCredentials(new GoogleLoginRequestDTO(null, "  ")));
     }
+
+    @Test
+    @DisplayName("Deve operar em modo fail-closed quando GOOGLE_CLIENT_ID não estiver configurado")
+    void verify_AndVerifyAccessToken_FailClosed_WhenClientIdMissing() {
+        GoogleTokenVerifierService unconfigured = new GoogleTokenVerifierService(
+                verifier,
+                "",
+                (url, bearer) -> Map.of("aud", "qualquer", "email", "user@example.com", "email_verified", "true")
+        );
+
+        UnauthorizedException idEx = assertThrows(UnauthorizedException.class, () -> unconfigured.verify("valid.token"));
+        assertTrue(idEx.getMessage().contains("não está configurado"));
+
+        UnauthorizedException accessEx = assertThrows(UnauthorizedException.class, () -> unconfigured.verifyAccessToken("ya29.token"));
+        assertTrue(accessEx.getMessage().contains("não está configurado"));
+    }
 }

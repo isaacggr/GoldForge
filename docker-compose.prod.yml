@@ -47,6 +47,10 @@ services:
     restart: unless-stopped
     mem_limit: 768m
     stop_grace_period: 25s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging: *default-logging
     env_file:
       - .env

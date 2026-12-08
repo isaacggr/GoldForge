@@ -69,5 +69,17 @@ class TokenServiceTest {
 
         assertNull(subject);
     }
+
+    @Test
+    @DisplayName("Deve falhar no startup quando JWT_SECRET tiver menos de 32 bytes e não incluir PII nas claims")
+    void tokenService_EnforcesSecretStrengthAndOmitsPiiClaims() {
+        assertThrows(IllegalStateException.class, () -> new TokenService("segredo-curto", expiration));
+
+        String token = tokenService.generateToken(sampleUser);
+        com.auth0.jwt.interfaces.DecodedJWT decoded = com.auth0.jwt.JWT.decode(token);
+        assertTrue(decoded.getClaim("email").isMissing());
+        assertTrue(decoded.getClaim("name").isMissing());
+        assertNotNull(decoded.getIssuedAt());
+    }
 }
 

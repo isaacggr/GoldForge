@@ -14,12 +14,15 @@ import com.isaacggr.goldforge.domain.enums.LibraryProgressStatus;
 import com.isaacggr.goldforge.domain.enums.LibraryTrack;
 import com.isaacggr.goldforge.domain.enums.TokenType;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
+import com.isaacggr.goldforge.dto.auth.ResetPasswordRequestDTO;
+import com.isaacggr.goldforge.dto.auth.VerifyEmailRequestDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetCreateDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetProgressDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetResponseDTO;
 import com.isaacggr.goldforge.dto.budget.BudgetUpdateDTO;
 import com.isaacggr.goldforge.dto.library.LibraryItemResponseDTO;
 import com.isaacggr.goldforge.exception.BusinessException;
+import com.isaacggr.goldforge.service.AuthService;
 import com.isaacggr.goldforge.service.BudgetService;
 import com.isaacggr.goldforge.service.InstallmentService;
 import com.isaacggr.goldforge.service.LibraryService;
@@ -77,6 +80,12 @@ class JpaPersistenceIntegrationTest {
 
     @Autowired
     private VerificationTokenService verificationTokenService;
+
+    @Autowired
+    private AuthService authService;
+
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @Autowired
     private BudgetRepository budgetRepository;
@@ -302,5 +311,33 @@ class JpaPersistenceIntegrationTest {
 
         libraryService.updateProgress(user, item.getId(), LibraryProgressStatus.NONE);
         assertEquals(LibraryProgressStatus.NONE, libraryService.listCatalog(user).getFirst().userStatus());
+    }
+
+    @Test
+    @DisplayName("Deve concluir verifyEmail e resetPassword em JPA real (open-in-view=false + REQUIRES_NEW) sem LazyInitializationException")
+    void authService_VerifyEmailAndResetPasswordWorkOnRealJpaWithoutLazyException() {
+        User pendingUser = userRepository.save(new User(
+                "Usuario OTP",
+                "otp.real.jpa@example.com",
+                passwordEncoder.encode("SenhaAntiga123!")
+        ));
+        assertFalse(pendingUser.isEmailVerified());
+
+        VerificationToken activationToken = verificationTokenService.createEmailVerificationToken(pendingUser);
+        authService.verifyEmail(new VerifyEmailRequestDTO(pendingUser.getEmail(), activationToken.getToken()));
+
+        User verifiedReloaded = userRepository.findById(pendingUser.getId()).orElseThrow();
+        assertTrue(verifiedReloaded.isEmailVerified(), "Conta deve ser ativada sem LazyInitializationException");
+
+        VerificationToken resetToken = verificationTokenService.createPasswordResetToken(verifiedReloaded);
+        authService.resetPassword(new ResetPasswordRequestDTO(
+                verifiedReloaded.getEmail(),
+                resetToken.getToken(),
+                "NovaSenhaSegura123!"
+        ));
+
+        User resetReloaded = userRepository.findById(pendingUser.getId()).orElseThrow();
+        assertTrue(passwordEncoder.matches("NovaSenhaSegura123!", resetReloaded.getPasswordHash()));
+        assertEquals(verifiedReloaded.getTokenVersion() + 1, resetReloaded.getTokenVersion());
     }
 }

@@ -6,8 +6,10 @@ import com.isaacggr.goldforge.dto.auth.ForgotPasswordRequestDTO;
 import com.isaacggr.goldforge.dto.auth.GoogleLoginRequestDTO;
 import com.isaacggr.goldforge.dto.auth.LoginRequestDTO;
 import com.isaacggr.goldforge.dto.auth.LoginResponseDTO;
+import com.isaacggr.goldforge.dto.auth.ResendCodeRequestDTO;
 import com.isaacggr.goldforge.dto.auth.ResetPasswordRequestDTO;
 import com.isaacggr.goldforge.dto.auth.VerifyEmailRequestDTO;
+import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.exception.ErrorResponse;
 import com.isaacggr.goldforge.service.AuthCookieService;
 import com.isaacggr.goldforge.service.AuthService;
@@ -106,9 +108,17 @@ public class AuthController {
     @PostMapping("/resend-code")
     @Operation(summary = "Reenviar código de ativação", description = "Gera e dispara um novo código de 6 dígitos caso o anterior tenha expirado ou sido perdido")
     public ResponseEntity<Map<String, String>> resendCode(
-            @RequestParam @Parameter(description = "E-mail da conta pendente de ativação", example = "usuario@example.com") String email
+            @RequestBody(required = false) @Valid ResendCodeRequestDTO dto,
+            @RequestParam(required = false) @Parameter(description = "E-mail da conta pendente de ativação (legado)", example = "usuario@example.com") String email
     ) {
-        authService.resendVerificationEmail(email);
+        String effectiveEmail = (dto != null && dto.email() != null) ? dto.email() : email;
+        if (effectiveEmail == null || effectiveEmail.isBlank()) {
+            throw new BusinessException("O e-mail é obrigatório");
+        }
+        if (effectiveEmail.length() > 80) {
+            throw new BusinessException("O e-mail deve ter no máximo 80 caracteres");
+        }
+        authService.resendVerificationEmail(effectiveEmail);
         return ResponseEntity.ok(Map.of("message", "Se o e-mail estiver cadastrado e pendente, um novo código foi enviado."));
     }
 

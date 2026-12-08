@@ -105,12 +105,19 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/users").permitAll()
                     .anyRequest().authenticated();
             })
-            .headers(headers -> headers
-                .frameOptions(frame -> frame.deny())
-                .contentTypeOptions(Customizer.withDefaults())
-                .referrerPolicy(referrer -> referrer.policy(
-                        ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
-            )
+            .headers(headers -> {
+                headers.frameOptions(frame -> frame.deny())
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000))
+                        .referrerPolicy(referrer -> referrer.policy(
+                                ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN));
+                if (!swaggerEnabled) {
+                    headers.contentSecurityPolicy(csp -> csp
+                            .policyDirectives("default-src 'none'; frame-ancestors 'none'"));
+                }
+            })
             .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(cookieOriginValidationFilter, SecurityFilter.class)
             .addFilterAfter(rateLimitFilter, CookieOriginValidationFilter.class);
@@ -144,8 +151,15 @@ public class SecurityConfig {
                 .filter(origin -> !origin.isEmpty())
                 .toList();
 
+        boolean hasWildcardOrigin = origins.stream().anyMatch(origin -> origin.contains("*"));
+        if (hasWildcardOrigin) {
+            throw new IllegalStateException(
+                    "CORS_ALLOWED_ORIGINS não pode conter wildcards ('*') quando credenciais por cookie estão habilitadas."
+            );
+        }
+
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(origins);
+        configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setExposedHeaders(List.of(

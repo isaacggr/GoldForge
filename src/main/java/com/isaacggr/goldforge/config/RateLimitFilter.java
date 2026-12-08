@@ -26,6 +26,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
@@ -159,6 +161,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         if (!"/auth".equals(path) && !path.startsWith("/auth/")) {
+            if (!path.startsWith("/actuator/") && !"/actuator".equals(path) && hasAuthenticatedUser()) {
+                return new RateLimitPolicy("API_GENERAL", properties.getAuthenticatedGeneralMaxRequests(), false, true);
+            }
             return null;
         }
 
@@ -177,6 +182,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return new RateLimitPolicy("AUTH_GENERAL", properties.getLoginMaxRequests(), false, false);
     }
 
+    private boolean hasAuthenticatedUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof User user && user.getId() != null;
+    }
+
     private String resolvePrimaryIdentifier(HttpServletRequest request, boolean preferAuthenticatedUser) {
         if (preferAuthenticatedUser) {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -188,7 +198,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        if (properties.isTrustForwardedHeaders()) {
+        String remoteAddr = request.getRemoteAddr();
+        if (properties.isTrustForwardedHeaders() && isTrustedProxyAddress(remoteAddr)) {
             // Prioriza cabeçalho autêntico da borda Cloudflare (Cloudflare Tunnel / Proxy)
             String cfConnectingIp = request.getHeader("CF-Connecting-IP");
             if (cfConnectingIp != null && !cfConnectingIp.isBlank()) {
@@ -206,8 +217,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 return realIp.trim();
             }
         }
-        String remoteAddr = request.getRemoteAddr();
         return (remoteAddr == null || remoteAddr.isBlank()) ? "unknown" : remoteAddr.trim();
+    }
+
+    private boolean isTrustedProxyAddress(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(remoteAddr.trim());
+            return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 
     private boolean isJsonRequest(HttpServletRequest request) {

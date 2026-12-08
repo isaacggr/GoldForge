@@ -938,11 +938,11 @@ class ContractHygieneIntegrationTest extends AbstractWebIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        // MissingServletRequestParameterException (/auth/resend-code sem parâmetro obrigatório email)
+        // POST /auth/resend-code sem corpo JSON nem parâmetro email -> 400 Bad Request
         mockMvc.perform(post("/auth/resend-code"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("O parâmetro obrigatório 'email' não foi informado"));
+                .andExpect(jsonPath("$.message").value("O e-mail é obrigatório"));
 
         // DataIntegrityViolationException -> 409 Conflict
         when(transactionRepository.save(any(Transaction.class)))
