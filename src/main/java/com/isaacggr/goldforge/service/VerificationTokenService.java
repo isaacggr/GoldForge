@@ -93,6 +93,17 @@ public class VerificationTokenService {
         return verificationTokenRepository.save(verificationToken);
     }
 
+    /**
+     * Valida o código OTP em transação isolada (REQUIRES_NEW) e extrai o {@code userId}
+     * enquanto a sessão JPA ainda está aberta, evitando {@code LazyInitializationException}
+     * ao retornar para o chamador com {@code open-in-view=false}.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BusinessException.class)
+    public UUID validateTokenWithEmailForUserId(String email, String code, TokenType type) {
+        VerificationToken verificationToken = validateTokenWithEmail(email, code, type);
+        return verificationToken.getUser().getId();
+    }
+
     // ==========================================
     // VALIDAÇÃO E CONSUMO DO TOKEN (Uso Único - Legado)
     // ==========================================

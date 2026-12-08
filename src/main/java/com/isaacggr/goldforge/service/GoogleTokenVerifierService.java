@@ -51,16 +51,23 @@ public class GoogleTokenVerifierService {
 
     @Autowired
     public GoogleTokenVerifierService(GoogleAuthProperties properties) {
+        String configuredClientId = properties != null && hasText(properties.getClientId())
+                ? properties.getClientId().trim()
+                : "";
         try {
-            this.verifier = new GoogleIdTokenVerifier.Builder(
+            GoogleIdTokenVerifier.Builder builder = new GoogleIdTokenVerifier.Builder(
                     GoogleNetHttpTransport.newTrustedTransport(),
-                    GsonFactory.getDefaultInstance())
-                    .setAudience(Collections.singletonList(properties.getClientId()))
-                    .build();
+                    GsonFactory.getDefaultInstance());
+            if (hasText(configuredClientId)) {
+                builder.setAudience(Collections.singletonList(configuredClientId));
+            } else {
+                builder.setAudience(Collections.emptyList());
+            }
+            this.verifier = builder.build();
         } catch (GeneralSecurityException | IOException ex) {
             throw new IllegalStateException("Falha ao inicializar o verificador de tokens Google", ex);
         }
-        this.expectedClientId = properties.getClientId();
+        this.expectedClientId = configuredClientId;
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(HTTP_TIMEOUT)
                 .build();
@@ -68,7 +75,7 @@ public class GoogleTokenVerifierService {
     }
 
     public GoogleTokenVerifierService(GoogleIdTokenVerifier verifier) {
-        this(verifier, null, (url, bearerToken) -> Map.of());
+        this(verifier, "test-configured-client-id", (url, bearerToken) -> Map.of());
     }
 
     GoogleTokenVerifierService(
@@ -98,6 +105,10 @@ public class GoogleTokenVerifierService {
         if (!hasText(idTokenString)) {
             throw new UnauthorizedException("Token do Google não fornecido");
         }
+        if (!hasText(expectedClientId)) {
+            log.warn("⚠️ [GOOGLE AUTH] Login Google recusado: GOOGLE_CLIENT_ID não configurado.");
+            throw new UnauthorizedException("Login com Google não está configurado neste ambiente.");
+        }
 
         try {
             GoogleIdToken idToken = verifier.verify(idTokenString.trim());
@@ -122,6 +133,10 @@ public class GoogleTokenVerifierService {
         if (!hasText(accessTokenString)) {
             throw new UnauthorizedException("Token do Google não fornecido");
         }
+        if (!hasText(expectedClientId)) {
+            log.warn("⚠️ [GOOGLE AUTH] Access token recusado: GOOGLE_CLIENT_ID não configurado.");
+            throw new UnauthorizedException("Login com Google não está configurado neste ambiente.");
+        }
 
         String trimmedToken = accessTokenString.trim();
         try {
@@ -132,13 +147,11 @@ public class GoogleTokenVerifierService {
                 throw new UnauthorizedException("Token do Google inválido ou expirado");
             }
 
-            if (hasText(expectedClientId)) {
-                String aud = asString(tokenInfo.get("aud"));
-                String azp = asString(tokenInfo.get("azp"));
-                if (!expectedClientId.equals(aud) && !expectedClientId.equals(azp)) {
-                    log.warn("⚠️ [GOOGLE AUTH] Access token rejeitado por divergência de clientId.");
-                    throw new UnauthorizedException("Token do Google inválido ou expirado");
-                }
+            String aud = asString(tokenInfo.get("aud"));
+            String azp = asString(tokenInfo.get("azp"));
+            if (!expectedClientId.equals(aud) && !expectedClientId.equals(azp)) {
+                log.warn("⚠️ [GOOGLE AUTH] Access token rejeitado por divergência de clientId.");
+                throw new UnauthorizedException("Token do Google inválido ou expirado");
             }
 
             Map<String, Object> userInfo = fetchUserInfoSafely(trimmedToken);

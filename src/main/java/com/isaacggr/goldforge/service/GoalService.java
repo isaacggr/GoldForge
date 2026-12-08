@@ -5,6 +5,7 @@ import com.isaacggr.goldforge.domain.entity.GoalContribution;
 import com.isaacggr.goldforge.domain.entity.Transaction;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.enums.GoalContributionType;
+import com.isaacggr.goldforge.domain.enums.GoalStatus;
 import com.isaacggr.goldforge.domain.enums.TransactionType;
 import com.isaacggr.goldforge.dto.goal.GoalContributionCreateDTO;
 import com.isaacggr.goldforge.dto.goal.GoalContributionResponseDTO;
@@ -182,6 +183,12 @@ public class GoalService {
 
     public GoalContributionResponseDTO addContribution(UUID goalId, UUID userId, GoalContributionCreateDTO dto) {
         Goal goal = findOwnedGoal(goalId, userId);
+
+        if (goal.getStatus() == GoalStatus.REALIZED) {
+            throw new ConflictException(
+                    "Esta meta já foi realizada. Aumente o valor alvo ou crie uma nova meta para registrar novos aportes."
+            );
+        }
 
         LocalDate effectiveDate = (dto.contributionDate() != null)
                 ? dto.contributionDate()

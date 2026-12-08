@@ -41,6 +41,11 @@ import java.util.function.Supplier;
 @Transactional(readOnly = true)
 public class AuthService {
 
+    // Hash Argon2id válido (m=16384, t=2, p=1) usado para equalizar o tempo de resposta
+    // quando o e-mail informado no login não existe (mitigação de timing oracle).
+    private static final String DUMMY_PASSWORD_HASH =
+            "$argon2id$v=19$m=16384,t=2,p=1$MTIzNDU2Nzg5MDEyMzQ1Ng$MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI";
+
     private final UserRepository userRepository;
     private final UserNotificationPreferenceRepository preferenceRepository;
     private final UserGameProfileRepository gameProfileRepository;
@@ -50,6 +55,7 @@ public class AuthService {
     private final EmailService emailService;
     private final GoogleTokenVerifierService googleTokenVerifierService;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate readTransactionTemplate;
     private final long expirationMillis;
 
     public AuthService(
@@ -97,18 +103,29 @@ public class AuthService {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.googleTokenVerifierService = googleTokenVerifierService;
-        this.transactionTemplate = transactionManager != null && transactionManager.isPresent()
-                ? new TransactionTemplate(transactionManager.get())
-                : null;
+        if (transactionManager != null && transactionManager.isPresent()) {
+            this.transactionTemplate = new TransactionTemplate(transactionManager.get());
+            TransactionTemplate readTemplate = new TransactionTemplate(transactionManager.get());
+            readTemplate.setReadOnly(true);
+            this.readTransactionTemplate = readTemplate;
+        } else {
+            this.transactionTemplate = null;
+            this.readTransactionTemplate = null;
+        }
         this.expirationMillis = expirationMillis;
     }
 
-    @Transactional
+    // Executa Argon2id fora de transação aberta para não reter conexões do HikariCP durante trabalho de CPU/RAM.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthenticatedSession login(LoginRequestDTO dto) {
         String normalizedEmail = normalizeEmail(dto.email());
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new UnauthorizedException("Credenciais inválidas"));
+        Optional<User> optionalUser = executeInReadTransaction(() -> userRepository.findByEmail(normalizedEmail));
+        if (optionalUser.isEmpty()) {
+            passwordEncoder.matches(dto.password(), DUMMY_PASSWORD_HASH);
+            throw new UnauthorizedException("Credenciais inválidas");
+        }
 
+        User user = optionalUser.get();
         if (!passwordEncoder.matches(dto.password(), user.getPasswordHash())) {
             throw new UnauthorizedException("Credenciais inválidas");
         }
@@ -122,22 +139,32 @@ public class AuthService {
             throw new ForbiddenException("Por favor, confirme seu e-mail antes de efetuar login.");
         }
 
-        // 🔒 Lazy Rehashing: Se a senha foi autenticada via BCrypt ou parâmetros legados,
-        // promove de forma transparente e atômica para Argon2id no banco de dados.
-        if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
-            user.updatePassword(passwordEncoder.encode(dto.password()));
-            userRepository.save(user);
-            log.info("🔒 [LAZY REHASH] Senha do usuário [{}] migrada com sucesso de BCrypt para Argon2id.", user.getId());
-        }
+        // 🔒 Lazy Rehashing calculado fora de transação de banco
+        String upgradedHash = passwordEncoder.upgradeEncoding(user.getPasswordHash())
+                ? passwordEncoder.encode(dto.password())
+                : null;
+        boolean needsReactivation = user.isDeleted();
 
+        User effectiveUser = user;
         boolean reactivated = false;
-        if (user.isDeleted()) {
-            user.reactivate();
-            userRepository.save(user);
-            reactivated = true;
+        if (upgradedHash != null || needsReactivation) {
+            final String newHash = upgradedHash;
+            effectiveUser = executeInWriteTransaction(() -> {
+                User managed = loadManagedUserOrFallback(user);
+                if (newHash != null) {
+                    managed.updatePassword(newHash);
+                    log.info("🔒 [LAZY REHASH] Senha do usuário [{}] migrada com sucesso de BCrypt para Argon2id.", managed.getId());
+                }
+                if (managed.isDeleted()) {
+                    managed.reactivate();
+                }
+                User saved = userRepository.save(managed);
+                return saved != null ? saved : managed;
+            });
+            reactivated = needsReactivation;
         }
 
-        String token = tokenService.generateToken(user);
+        String token = tokenService.generateToken(effectiveUser);
         LoginResponseDTO response = reactivated
                 ? LoginResponseDTO.reactivated(expirationMillis)
                 : LoginResponseDTO.of(expirationMillis);
@@ -147,14 +174,22 @@ public class AuthService {
     // ==========================================
     // LOGIN SOCIAL COM GOOGLE (OIDC / OAuth 2.0)
     // ==========================================
-    // Validação externa no Google ocorre fora de transação aberta para não reter conexões do HikariCP.
+    // Validação externa no Google e hash Argon2id ocorrem fora de transação aberta para não reter conexões do HikariCP.
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthenticatedSession loginWithGoogle(GoogleLoginRequestDTO dto) {
         GoogleTokenVerifierService.GoogleUserData userData = googleTokenVerifierService.verifyCredentials(dto);
-        return executeInWriteTransaction(() -> authenticateGoogleUser(userData));
+        Optional<User> snapshot = executeInReadTransaction(() -> userRepository.findByEmail(userData.email()));
+        boolean needsRandomHash = snapshot.isEmpty() || !snapshot.get().isEmailVerified();
+        String precomputedRandomHash = needsRandomHash
+                ? passwordEncoder.encode(UUID.randomUUID().toString() + UUID.randomUUID())
+                : null;
+        return executeInWriteTransaction(() -> authenticateGoogleUser(userData, precomputedRandomHash));
     }
 
-    private AuthenticatedSession authenticateGoogleUser(GoogleTokenVerifierService.GoogleUserData userData) {
+    private AuthenticatedSession authenticateGoogleUser(
+            GoogleTokenVerifierService.GoogleUserData userData,
+            String precomputedRandomHash
+    ) {
         String email = userData.email();
 
         Optional<User> optionalUser = userRepository.findByEmail(email);
@@ -175,8 +210,10 @@ public class AuthService {
             // Conta existente com e-mail pendente é ativada imediatamente pela autoridade do Google;
             // rotaciona o hash anterior e invalida tokens pendentes para evitar pre-hijacking.
             if (!user.isEmailVerified()) {
-                String randomSecret = UUID.randomUUID().toString() + UUID.randomUUID();
-                user.updatePassword(passwordEncoder.encode(randomSecret));
+                String rotatedHash = precomputedRandomHash != null
+                        ? precomputedRandomHash
+                        : passwordEncoder.encode(UUID.randomUUID().toString() + UUID.randomUUID());
+                user.updatePassword(rotatedHash);
                 verificationTokenService.invalidateAllPendingTokens(user.getId());
                 user.verifyEmail();
             }
@@ -192,9 +229,10 @@ public class AuthService {
                     ? userData.name().trim()
                     : "Aventureiro";
 
-            // Gera hash seguro aleatório com Argon2id para satisfazer a constraint NOT NULL do banco
-            String randomSecret = UUID.randomUUID().toString() + UUID.randomUUID().toString();
-            String randomPasswordHash = passwordEncoder.encode(randomSecret);
+            // Usa o hash Argon2id aleatório pré-calculado fora da transação para satisfazer a constraint NOT NULL
+            String randomPasswordHash = precomputedRandomHash != null
+                    ? precomputedRandomHash
+                    : passwordEncoder.encode(UUID.randomUUID().toString() + UUID.randomUUID());
 
             user = new User(name, email, randomPasswordHash);
             user.verifyEmail();
@@ -224,26 +262,51 @@ public class AuthService {
         });
     }
 
-    private AuthenticatedSession executeInWriteTransaction(Supplier<AuthenticatedSession> action) {
+    private <T> T executeInWriteTransaction(Supplier<T> action) {
         if (transactionTemplate == null) {
             return action.get();
         }
         return transactionTemplate.execute(status -> action.get());
     }
 
+    private void executeInWriteTransaction(Runnable action) {
+        if (transactionTemplate == null) {
+            action.run();
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status -> action.run());
+    }
+
+    private <T> T executeInReadTransaction(Supplier<T> action) {
+        if (readTransactionTemplate == null) {
+            return action.get();
+        }
+        return readTransactionTemplate.execute(status -> action.get());
+    }
+
+    private User loadManagedUserOrFallback(User snapshot) {
+        if (transactionTemplate == null || snapshot.getId() == null) {
+            return snapshot;
+        }
+        return userRepository.findById(snapshot.getId()).orElse(snapshot);
+    }
+
     // ==========================================
     // CONFIRMAÇÃO E ATIVAÇÃO DE CONTA
     // ==========================================
-    @Transactional(noRollbackFor = BusinessException.class)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyEmail(VerifyEmailRequestDTO dto) {
-        VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
+        UUID userId = verificationTokenService.validateTokenWithEmailForUserId(
                 normalizeEmail(dto.email()),
                 dto.code(),
                 TokenType.EMAIL_VERIFICATION
         );
-        User user = verificationToken.getUser();
-        user.verifyEmail();
-        userRepository.save(user);
+        executeInWriteTransaction(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new BusinessException("Usuário não encontrado para o código informado"));
+            user.verifyEmail();
+            userRepository.save(user);
+        });
     }
 
     // ==========================================
@@ -287,16 +350,21 @@ public class AuthService {
     // ==========================================
     // RECUPERAÇÃO DE SENHA - REDEFINIÇÃO
     // ==========================================
-    @Transactional(noRollbackFor = BusinessException.class)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resetPassword(ResetPasswordRequestDTO dto) {
-        VerificationToken verificationToken = verificationTokenService.validateTokenWithEmail(
+        UUID userId = verificationTokenService.validateTokenWithEmailForUserId(
                 normalizeEmail(dto.email()),
                 dto.code(),
                 TokenType.PASSWORD_RESET
         );
-        User user = verificationToken.getUser();
-        user.updatePassword(passwordEncoder.encode(dto.newPassword()));
-        userRepository.save(user);
+        // Calcula hash Argon2id fora da transação de banco para não reter conexões do HikariCP
+        String newPasswordHash = passwordEncoder.encode(dto.newPassword());
+        executeInWriteTransaction(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new BusinessException("Usuário não encontrado para o código informado"));
+            user.updatePassword(newPasswordHash);
+            userRepository.save(user);
+        });
     }
 
     private static String normalizeEmail(String email) {

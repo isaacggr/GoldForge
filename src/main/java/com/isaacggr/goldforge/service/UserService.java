@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,9 +13,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.isaacggr.goldforge.domain.AppTime;
 import com.isaacggr.goldforge.domain.entity.User;
@@ -47,6 +51,8 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final VerificationTokenService verificationTokenService;
     private final EmailService emailService;
+    private final TransactionTemplate writeTransactionTemplate;
+    private final TransactionTemplate readTransactionTemplate;
 
     public UserService(
             UserRepository userRepository,
@@ -58,6 +64,7 @@ public class UserService {
         this(
                 userRepository,
                 preferenceRepository,
+                Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
                 passwordEncoder,
@@ -72,6 +79,7 @@ public class UserService {
             UserNotificationPreferenceRepository preferenceRepository,
             Optional<UserGameProfileRepository> gameProfileRepository,
             Optional<CronEmailDispatchRepository> cronEmailDispatchRepository,
+            Optional<PlatformTransactionManager> transactionManager,
             PasswordEncoder passwordEncoder,
             VerificationTokenService verificationTokenService,
             EmailService emailService
@@ -83,14 +91,62 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
+        if (transactionManager != null && transactionManager.isPresent()) {
+            this.writeTransactionTemplate = new TransactionTemplate(transactionManager.get());
+            TransactionTemplate readTemplate = new TransactionTemplate(transactionManager.get());
+            readTemplate.setReadOnly(true);
+            this.readTransactionTemplate = readTemplate;
+        } else {
+            this.writeTransactionTemplate = null;
+            this.readTransactionTemplate = null;
+        }
     }
 
     // ======================
     // CREATE
     // ======================
+    // Executa Argon2id fora de transação aberta para não reter conexões do HikariCP durante trabalho de CPU/RAM.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public UserResponseDTO create(UserCreateDTO dto) {
         String normalizedEmail = normalizeEmail(dto.email());
 
+        executeInReadTransaction(() -> {
+            assertEmailAvailable(normalizedEmail);
+            return null;
+        });
+
+        String encodedPassword = passwordEncoder.encode(dto.password());
+
+        return executeInWriteTransaction(() -> {
+            // Revalida dentro da transação de escrita em produção (quando transactionTemplate está ativo)
+            if (writeTransactionTemplate != null) {
+                assertEmailAvailable(normalizedEmail);
+            }
+
+            User user = new User(
+                    dto.name().trim(),
+                    normalizedEmail,
+                    encodedPassword
+            );
+
+            User savedUser = userRepository.save(user);
+            preferenceRepository.save(UserNotificationPreference.defaultFor(savedUser));
+            if (gameProfileRepository != null) {
+                gameProfileRepository.save(new UserGameProfile(savedUser));
+            }
+
+            // Gera token temporário de ativação (24h) e dispara e-mail somente após commit da transação
+            VerificationToken token = verificationTokenService.createEmailVerificationToken(savedUser);
+            String targetEmail = savedUser.getEmail();
+            String targetName = savedUser.getName();
+            String verificationCode = token.getToken();
+            runAfterCommit(() -> emailService.sendVerificationEmail(targetEmail, targetName, verificationCode));
+
+            return UserResponseDTO.fromEntity(savedUser);
+        });
+    }
+
+    private void assertEmailAvailable(String normalizedEmail) {
         userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
             if (user.isActive()) {
                 throw new ConflictException("Email já cadastrado");
@@ -100,27 +156,6 @@ public class UserService {
                 );
             }
         });
-
-        User user = new User(
-                dto.name().trim(),
-                normalizedEmail,
-                passwordEncoder.encode(dto.password())
-        );
-
-        User savedUser = userRepository.save(user);
-        preferenceRepository.save(UserNotificationPreference.defaultFor(savedUser));
-        if (gameProfileRepository != null) {
-            gameProfileRepository.save(new UserGameProfile(savedUser));
-        }
-
-        // Gera token temporário de ativação (24h) e dispara e-mail somente após commit da transação
-        VerificationToken token = verificationTokenService.createEmailVerificationToken(savedUser);
-        String targetEmail = savedUser.getEmail();
-        String targetName = savedUser.getName();
-        String verificationCode = token.getToken();
-        runAfterCommit(() -> emailService.sendVerificationEmail(targetEmail, targetName, verificationCode));
-
-        return UserResponseDTO.fromEntity(savedUser);
     }
 
     // ======================
@@ -191,10 +226,12 @@ public class UserService {
     // ======================
     // CHANGE PASSWORD (Autenticado com senha atual, revoga sessões anteriores via token_version)
     // ======================
+    // Executa Argon2id fora de transação aberta para não reter conexões do HikariCP durante trabalho de CPU/RAM.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public User changePassword(UUID id, UserPasswordUpdateDTO dto) {
-        User user = findActiveUserById(id);
+        User snapshot = executeInReadTransaction(() -> findActiveUserById(id));
 
-        if (!passwordEncoder.matches(dto.currentPassword(), user.getPasswordHash())) {
+        if (!passwordEncoder.matches(dto.currentPassword(), snapshot.getPasswordHash())) {
             throw new BusinessException("Senha atual incorreta");
         }
 
@@ -203,9 +240,28 @@ public class UserService {
             throw new BusinessException("A nova senha deve ser diferente da senha atual");
         }
 
-        user.updatePassword(passwordEncoder.encode(dto.newPassword()));
-        User saved = userRepository.save(user);
-        return saved != null ? saved : user;
+        String newHash = passwordEncoder.encode(dto.newPassword());
+
+        return executeInWriteTransaction(() -> {
+            User managed = writeTransactionTemplate != null ? findActiveUserById(id) : snapshot;
+            managed.updatePassword(newHash);
+            User saved = userRepository.save(managed);
+            return saved != null ? saved : managed;
+        });
+    }
+
+    private <T> T executeInWriteTransaction(Supplier<T> action) {
+        if (writeTransactionTemplate == null) {
+            return action.get();
+        }
+        return writeTransactionTemplate.execute(status -> action.get());
+    }
+
+    private <T> T executeInReadTransaction(Supplier<T> action) {
+        if (readTransactionTemplate == null) {
+            return action.get();
+        }
+        return readTransactionTemplate.execute(status -> action.get());
     }
 
     // ======================

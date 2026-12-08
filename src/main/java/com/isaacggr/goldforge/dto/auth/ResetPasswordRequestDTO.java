@@ -11,6 +11,7 @@ public record ResetPasswordRequestDTO(
         @Schema(description = "E-mail cadastrado na aplicação", example = "usuario@example.com")
         @NotBlank(message = "O e-mail é obrigatório")
         @Email(message = "Formato de e-mail inválido")
+        @Size(max = 80, message = "O e-mail deve ter no máximo 80 caracteres")
         String email,
 
         @Schema(description = "Código de 6 dígitos recebido por e-mail", example = "482910")

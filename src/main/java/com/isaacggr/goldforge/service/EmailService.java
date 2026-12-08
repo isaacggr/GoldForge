@@ -60,7 +60,7 @@ public class EmailService {
                             %s
                         </span>
                     </div>
-                    <p style="font-size: 13px; color: #616161;">Copie o código acima e confirme no aplicativo ou Swagger.</p>
+                    <p style="font-size: 13px; color: #616161;">Copie o código acima e informe-o na tela de ativação do GoldForge.</p>
                     <p style="font-size: 12px; color: #9e9e9e; margin-top: 30px;">Este código expira em 24 horas e é de uso único. Se você não solicitou este cadastro, desconsidere esta mensagem.</p>
                 </div>
                 """.formatted(safeName, safeCode);

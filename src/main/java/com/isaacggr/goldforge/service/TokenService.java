@@ -10,12 +10,14 @@ import com.isaacggr.goldforge.domain.entity.User;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 @Service
 public class TokenService {
 
     public static final String CLAIM_TOKEN_VERSION = "tv";
+    private static final int MIN_SECRET_BYTES = 32;
 
     public record TokenClaims(String subject, Integer tokenVersion) {}
 
@@ -26,6 +28,11 @@ public class TokenService {
             @Value("${jwt.secret}") String secret,
             @Value("${jwt.expiration:86400000}") long expirationMillis
     ) {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET deve conter no mínimo 32 bytes (256 bits) para assinatura HMAC-SHA256 segura."
+            );
+        }
         this.secret = secret;
         this.expirationMillis = expirationMillis;
     }
@@ -37,13 +44,13 @@ public class TokenService {
     public String generateToken(User user) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
+            Date issuedAt = new Date();
             return JWT.create()
                     .withIssuer("finance-app")
                     .withSubject(user.getId().toString())
-                    .withClaim("email", user.getEmail())
-                    .withClaim("name", user.getName())
                     .withClaim(CLAIM_TOKEN_VERSION, user.getTokenVersion())
-                    .withExpiresAt(new Date(System.currentTimeMillis() + expirationMillis))
+                    .withIssuedAt(issuedAt)
+                    .withExpiresAt(new Date(issuedAt.getTime() + expirationMillis))
                     .sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Erro ao gerar token JWT", exception);
