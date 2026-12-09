@@ -168,6 +168,13 @@ public class BillService {
         gamificationService.onBillPaid(user, onTime);
 
         BillResponseDTO nextBillDto = bill.createNextRecurringBill()
+                .filter(next -> !billRepository.existsByUserIdAndTitleAndCategoryAndDueDateAndStatus(
+                        user.getId(),
+                        next.getTitle(),
+                        next.getCategory(),
+                        next.getDueDate(),
+                        BillStatus.PENDING
+                ))
                 .map(billRepository::save)
                 .map(BillResponseDTO::fromEntity)
                 .orElse(null);

@@ -6,6 +6,7 @@ import com.isaacggr.goldforge.domain.entity.CronEmailDispatch;
 import com.isaacggr.goldforge.domain.entity.User;
 import com.isaacggr.goldforge.domain.entity.UserNotificationPreference;
 import com.isaacggr.goldforge.domain.enums.BillStatus;
+import com.isaacggr.goldforge.exception.BusinessException;
 import com.isaacggr.goldforge.repository.BillRepository;
 import com.isaacggr.goldforge.repository.CronEmailDispatchRepository;
 import com.isaacggr.goldforge.repository.UserRepository;
@@ -94,7 +95,7 @@ public class BillAlertService {
                     }
                     if (prefs.isBillAlertsInAppEnabled()) {
                         for (Bill bill : billsToAlert) {
-                            notificationService.notifyBillDueAlert(user, bill, bill.getDueInDaysOn(today));
+                            notificationService.notifyBillDueAlert(user, bill, bill.getDueInDaysOn(today), prefs);
                         }
                     }
                 }
@@ -102,7 +103,7 @@ public class BillAlertService {
                 if (prefs.isBillAlertsInAppEnabled()) {
                     List<Bill> overdueBills = billRepository.findOverdueByUserId(user.getId(), today);
                     for (Bill overdueBill : overdueBills) {
-                        notificationService.notifyBillDueAlert(user, overdueBill, overdueBill.getDueInDaysOn(today));
+                        notificationService.notifyBillDueAlert(user, overdueBill, overdueBill.getDueInDaysOn(today), prefs);
                     }
                 }
             } catch (Exception ex) {
@@ -117,9 +118,12 @@ public class BillAlertService {
     // DISPARO SOB DEMANDA (Usuário autenticado)
     // ==========================================
     public int sendAlertsForUser(User user, Integer daysAhead) {
+        if (daysAhead != null && (daysAhead < 1 || daysAhead > 30)) {
+            throw new BusinessException("A janela de dias deve estar entre 1 e 30");
+        }
         UserNotificationPreference prefs = preferenceService.getEntityOrDefault(user);
         int preferredDays = prefs.getBillAlertDaysBefore();
-        int effectiveDays = (daysAhead != null && daysAhead > 0 && daysAhead <= 30) ? daysAhead : preferredDays;
+        int effectiveDays = (daysAhead != null) ? daysAhead : preferredDays;
 
         LocalDate today = LocalDate.now(DEFAULT_ZONE);
         LocalDate endDate = today.plusDays(effectiveDays);
@@ -130,7 +134,7 @@ public class BillAlertService {
             emailService.sendBillAlertEmail(user.getEmail(), user.getName(), openBills, effectiveDays);
             if (prefs.isBillAlertsInAppEnabled()) {
                 for (Bill bill : openBills) {
-                    notificationService.notifyBillDueAlert(user, bill, bill.getDueInDaysOn(today));
+                    notificationService.notifyBillDueAlert(user, bill, bill.getDueInDaysOn(today), prefs);
                 }
             }
         }
