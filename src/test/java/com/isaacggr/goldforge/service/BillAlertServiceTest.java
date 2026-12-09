@@ -182,19 +182,19 @@ class BillAlertServiceTest {
     }
 
     @Test
-    @DisplayName("Deve aplicar janela padrão quando daysAhead for nulo ou inválido")
+    @DisplayName("Deve aplicar janela padrão quando daysAhead for nulo e rejeitar valores fora de 1..30")
     void sendAlertsForUser_DefaultDays_WhenNullOrInvalid() {
         when(billRepository.findOpenBillsUpTo(user1.getId(), today.plusDays(BillAlertService.DEFAULT_DAYS_AHEAD)))
                 .thenReturn(Collections.emptyList());
 
         int countNull = billAlertService.sendAlertsForUser(user1, null);
-        int countNegative = billAlertService.sendAlertsForUser(user1, -1);
-        int countExceeded = billAlertService.sendAlertsForUser(user1, 35);
-
         assertEquals(0, countNull);
-        assertEquals(0, countNegative);
-        assertEquals(0, countExceeded);
-        verify(billRepository, times(3))
+        org.junit.jupiter.api.Assertions.assertThrows(com.isaacggr.goldforge.exception.BusinessException.class,
+                () -> billAlertService.sendAlertsForUser(user1, -1));
+        org.junit.jupiter.api.Assertions.assertThrows(com.isaacggr.goldforge.exception.BusinessException.class,
+                () -> billAlertService.sendAlertsForUser(user1, 35));
+
+        verify(billRepository, times(1))
                 .findOpenBillsUpTo(user1.getId(), today.plusDays(BillAlertService.DEFAULT_DAYS_AHEAD));
         verify(emailService, never()).sendBillAlertEmail(any(), any(), any(), anyInt());
     }
@@ -223,8 +223,8 @@ class BillAlertServiceTest {
         billAlertService.processDailyBillAlerts();
 
         verify(emailService, never()).sendBillAlertEmailSync(any(), any(), any(), anyInt());
-        verify(notificationService).notifyBillDueAlert(user1, dueIn5Days, 5L);
-        verify(notificationService).notifyBillDueAlert(user1, overdue, -1L);
+        verify(notificationService).notifyBillDueAlert(user1, dueIn5Days, 5L, customPrefs);
+        verify(notificationService).notifyBillDueAlert(user1, overdue, -1L, customPrefs);
     }
 
     @Test

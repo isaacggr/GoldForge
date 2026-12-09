@@ -99,6 +99,10 @@ public class MonthlyReportService {
     public void sendReportForUser(User user, Integer month, Integer year) {
         YearMonth targetMonth;
 
+        if (month == null && year != null) {
+            throw new BusinessException("Informe também o mês (1 a 12) ao especificar um ano para o relatório");
+        }
+
         if (month != null) {
             if (month < 1 || month > 12) {
                 throw new BusinessException("O mês informado deve estar entre 1 e 12");

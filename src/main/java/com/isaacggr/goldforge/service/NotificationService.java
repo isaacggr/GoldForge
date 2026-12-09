@@ -110,10 +110,16 @@ public class NotificationService {
     }
 
     public void notifyBillDueAlert(User user, Bill bill, long dueInDays) {
+        notifyBillDueAlert(user, bill, dueInDays, null);
+    }
+
+    public void notifyBillDueAlert(User user, Bill bill, long dueInDays, UserNotificationPreference preloadedPrefs) {
         if (user == null || user.getId() == null || bill == null || bill.getId() == null) {
             return;
         }
-        UserNotificationPreference prefs = preferenceService.getEntityOrDefault(user);
+        UserNotificationPreference prefs = preloadedPrefs != null
+                ? preloadedPrefs
+                : preferenceService.getEntityOrDefault(user);
         if (!prefs.isBillAlertsInAppEnabled()) {
             return;
         }

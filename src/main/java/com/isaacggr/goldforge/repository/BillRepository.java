@@ -20,6 +20,14 @@ public interface BillRepository extends JpaRepository<Bill, UUID> {
 
     Optional<Bill> findByPaidTransactionIdAndUserId(UUID paidTransactionId, UUID userId);
 
+    boolean existsByUserIdAndTitleAndCategoryAndDueDateAndStatus(
+            UUID userId,
+            String title,
+            String category,
+            LocalDate dueDate,
+            BillStatus status
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Bill b WHERE b.id = :id AND b.user.id = :userId")
     Optional<Bill> findByIdAndUserIdForUpdate(@Param("id") UUID id, @Param("userId") UUID userId);
